@@ -693,7 +693,15 @@ async function buildWorkbook(rows, topN, growthPct){
 // the normal case when this same HTML file is opened standalone (a local file,
 // or hosted outside claude.ai), and costs nothing to try otherwise.
 async function saveFile(filename, blob){
-  const downloads = await claude.use('downloads');
+  // Outside claude.ai (e.g. GitHub Pages) there is no "claude" global at all,
+  // so referencing claude.use(...) directly throws before we ever reach the
+  // fallback below. Guard it so that case falls straight through instead.
+  let downloads = null;
+  try{
+    if (typeof claude !== 'undefined' && claude && claude.use){
+      downloads = await claude.use('downloads');
+    }
+  }catch(e){ downloads = null; }
   if (downloads){
     await downloads.save({filename, data: blob}); // throws on failure/decline — caller catches
     return;
