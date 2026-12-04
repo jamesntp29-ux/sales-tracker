@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ตัวแปลงไฟล์ฟอแคสยอดขาย</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- SheetJS (above) reads the uploaded file. ExcelJS (below) writes the output
+     file — SheetJS's free build cannot write cell colors, ExcelJS can. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8; --surface:#ffffff; --surface-2:#f0f2f5; --text:#1b1f24; --text-2:#5b6472;
+    --border:#dde1e6; --accent:#1f4e78; --accent-2:#2e8b57; --warn-bg:#fff7cc; --warn-text:#6b5900;
+    --input-bg:#ffffff; --shadow: 0 1px 3px rgba(0,0,0,0.08);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#14171c; --surface:#1d2127; --surface-2:#262b33; --text:#e8eaed; --text-2:#9aa4b2;
+      --border:#343a44; --accent:#7fb2e0; --accent-2:#6fcf97; --warn-bg:#3a3410; --warn-text:#e8d27a;
+      --input-bg:#20242b; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#14171c; --surface:#1d2127; --surface-2:#262b33; --text:#e8eaed; --text-2:#9aa4b2;
+    --border:#343a44; --accent:#7fb2e0; --accent-2:#6fcf97; --warn-bg:#3a3410; --warn-text:#e8d27a;
+    --input-bg:#20242b; color-scheme: dark;
+  }
+  *{box-sizing:border-box;}
+  html{ scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family: Tahoma, "Noto Sans Thai", system-ui, sans-serif;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .wrap{ max-width: 880px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1{ font-size: 1.4rem; margin:0 0 6px; color:var(--accent); }
+  .sub{ color:var(--text-2); margin:0 0 24px; font-size:.92rem; line-height:1.5; }
+  .card{
+    background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    padding:20px; margin-bottom:18px; box-shadow:var(--shadow);
+  }
+  .card h2{ font-size:1.02rem; margin:0 0 4px; }
+  .step-num{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:22px;height:22px;border-radius:50%; background:var(--accent); color:#fff;
+    font-size:.8rem; margin-right:8px; flex:none;
+  }
+  .step-title{ display:flex; align-items:center; margin-bottom:10px; }
+  .hint{ color:var(--text-2); font-size:.85rem; margin:6px 0 12px; line-height:1.5; }
+  input[type=file], input[type=number]{
+    background:var(--input-bg); color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:9px 11px; font-size:.92rem; width:100%;
+  }
+  input[type=number]{ max-width:120px; }
+  label{ font-size:.88rem; color:var(--text-2); display:block; margin-bottom:6px; }
+  button{
+    background:var(--accent); color:#fff; border:none; border-radius:8px;
+    padding:10px 18px; font-size:.92rem; cursor:pointer; margin-top:10px;
+  }
+  button:disabled{ background:var(--border); color:var(--text-2); cursor:not-allowed; }
+  button.secondary{ background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  table{ width:100%; border-collapse:collapse; font-size:.85rem; margin-top:10px; }
+  th,td{ border-bottom:1px solid var(--border); padding:6px 8px; text-align:right; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2){ text-align:left; }
+  thead th{ color:var(--text-2); font-weight:600; }
+  tr.topn td{ background:var(--surface-2); }
+  .tablewrap{ overflow-x:auto; }
+  .pill{ display:inline-block; font-size:.72rem; padding:2px 8px; border-radius:999px; background:var(--accent-2); color:#06281a; }
+  .warn{ background:var(--warn-bg); color:var(--warn-text); border-radius:8px; padding:10px 12px; font-size:.85rem; margin-top:10px; }
+  .fieldrow{ display:flex; gap:20px; flex-wrap:wrap; align-items:flex-end; }
+  .req-cols{ font-size:.82rem; color:var(--text-2); line-height:1.7; }
+  code{ background:var(--surface-2); padding:1px 5px; border-radius:4px; }
+  .status{ font-size:.85rem; margin-top:10px; color:var(--text-2); }
+  .status.ok{ color:var(--accent-2); }
+  .status.err{ color:#c0392b; }
+  footer{ color:var(--text-2); font-size:.78rem; text-align:center; margin-top:28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ตัวแปลงไฟล์ฟอแคสยอดขาย</h1>
+  <p class="sub">อัปโหลดไฟล์ข้อมูลดิบ (Excel/CSV) ของแต่ละเขต แล้วระบบจะสร้างไฟล์ฟอแคสแบบรวม (ข้อมูลดิบ + สรุปยอดลูกค้า + ชีตรายละเอียดสินค้า Top N ร้าน) ให้อัตโนมัติ — ไม่ต้องทำ 2 ไฟล์แยกอีกต่อไป</p>
+
+  <div class="card">
+    <div class="step-title"><span class="step-num">1</span><h2>รองรับไฟล์ดิบ 2 แบบ</h2></div>
+    <div class="req-cols">
+      <b>แบบที่ 1 — ไฟล์ export ตรงจากระบบ (รายงาน 2.8.3 "สรุปยอดขายแยกตามลูกค้าแสดงรายละเอียดตามยอด SO")</b><br>
+      ใช้ได้เลยโดยไม่ต้องแก้ไขอะไร ระบบจะตรวจจับรูปแบบนี้อัตโนมัติ (หาแถว "ร้านค้า" และรหัส SO เช่น SR-6903130) แล้วดึงชื่อร้าน/สินค้า/ยอดขายให้เองทั้งหมด<br><br>
+      <b>แบบที่ 2 — ตารางข้อมูลดิบที่จัดคอลัมน์เอง (1 แถวต่อ 1 รายการขาย)</b><br>
+      จำเป็น: <code>ร้านค้า</code>, <code>รายการสินค้า</code>, <code>จำนวน</code>, <code>หน่วย</code>, <code>ราคาขายจริง</code>, <code>ยอดขาย</code>, <code>กลุ่ม</code><br>
+      อย่างใดอย่างหนึ่ง (เพื่อระบุเดือน): <code>เดือน</code> (เลข 1-12) หรือ <code>รหัส SO</code> (รูปแบบ XX-YYMMnnn เช่น SR-6903130 = เดือน 03) หรือ <code>วันที่</code><br>
+      ไม่บังคับ: <code>แถม</code>, <code>ราคาป้าย</code>, <code>AD</code>, <code>SR</code>, <code>ADSR</code>, <code>หน่วยบรรจุ</code> (เช่น "500 ซีซีx20" — ถ้าไม่มีคอลัมน์นี้ ชีตรายละเอียดสินค้าจะคำนวณปริมาณ(ลิตร/กก.)ไม่ได้) — ชื่อคอลัมน์พิมพ์เล็ก/ใหญ่หรือเว้นวรรคต่างกันเล็กน้อยไม่เป็นไร
+    </div>
+    <button class="secondary" id="downloadSample">ดาวน์โหลดไฟล์ตัวอย่าง (ข้อมูลดิบ sr017)</button>
+  </div>
+
+  <div class="card">
+    <div class="step-title"><span class="step-num">2</span><h2>อัปโหลดไฟล์ดิบ และตั้งค่า</h2></div>
+    <label for="fileInput">ไฟล์ข้อมูลดิบ (.xlsx / .xls / .csv)</label>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+    <div class="fieldrow" style="margin-top:16px;">
+      <div>
+        <label for="topN">จำนวนร้านที่จะทำชีตรายละเอียดสินค้า (Top N ตามยอดขาย)</label>
+        <input type="number" id="topN" value="5" min="0" max="50">
+      </div>
+      <div>
+        <label for="growthPct">เป้าหมายการเติบโตปีหน้า (%)</label>
+        <input type="number" id="growthPct" value="12" min="-100" max="1000" step="0.1">
+      </div>
+      <div>
+        <button id="processBtn" disabled>ประมวลผล</button>
+      </div>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="card" id="previewCard" style="display:none;">
+    <div class="step-title"><span class="step-num">3</span><h2>ตรวจสอบผลลัพธ์ก่อนดาวน์โหลด</h2></div>
+    <div id="summaryLine" class="hint"></div>
+    <div id="warnBox"></div>
+    <div class="tablewrap">
+      <table id="previewTable">
+        <thead><tr><th>#</th><th>ร้านค้า</th><th>ยอดขายรวม (บาท)</th><th>มีชีตสินค้า?</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <button id="downloadBtn">ดาวน์โหลดไฟล์ผลลัพธ์ (.xlsx)</button>
+  </div>
+
+  <footer>เครื่องมือนี้ทำงานในเบราว์เซอร์ของคุณทั้งหมด ไม่มีการส่งข้อมูลออกไปที่ใด</footer>
+</div>
+
+<script>
+const SAMPLE_ROWS = [{"store":"อารีย์การค้า","product":"เจนทรอล","so":"SR-6903130","qty":5,"bonus":0,"unit":"กล่อง","price1":180,"price2":170,"amount":18000,"ad":0,"sr":1000,"adsr":1000,"group":"F"},{"store":"อารีย์การค้า","product":"สแปร์","so":"SR-6903130","qty":2,"bonus":0,"unit":"ลัง","price1":370,"price2":360,"amount":8880,"ad":0,"sr":240,"adsr":240,"group":"C"},{"store":"อารีย์การค้า","product":"อีซีแบน","so":"SR-6903130","qty":5,"bonus":0,"unit":"ลัง","price1":180,"price2":170,"amount":18000,"ad":0,"sr":1000,"adsr":1000,"group":"F"},{"store":"อารีย์การค้า","product":"โซรันอัพ","so":"SR-6907133","qty":10,"bonus":0,"unit":"ลัง","price1":380,"price2":377,"amount":22800,"ad":0,"sr":180,"adsr":180,"group":"H"},{"store":"อารีย์การค้า","product":"ดีมีทีส (Demetis)","so":"SR-6907133","qty":1,"bonus":0,"unit":"กล่อง","price1":65,"price2":60,"amount":2600,"ad":0,"sr":200,"adsr":200,"group":"H"},{"store":"อารีย์การค้า","product":"นิกกี้ 30","so":"SR-6912004","qty":2,"bonus":0,"unit":"ลัง","price1":100,"price2":90,"amount":10000,"ad":0,"sr":1000,"adsr":1000,"group":"I"},{"store":"เอกเกษตรเคมี","product":"โพร-เนท","so":"SR-6906157","qty":3,"bonus":0,"unit":"ลัง","price1":170,"price2":170,"amount":6120,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"เอกเกษตรเคมี","product":"โฟร์ดีม่า","so":"SR-6906157","qty":5,"bonus":0,"unit":"ลัง","price1":520,"price2":519.4,"amount":10400,"ad":0,"sr":12,"adsr":12,"group":"H"},{"store":"เอกเกษตรเคมี","product":"ไตรโคลเพอร์","so":"SR-6906157","qty":2,"bonus":0,"unit":"ลัง","price1":355,"price2":342,"amount":8520,"ad":0,"sr":312,"adsr":312,"group":"H"},{"store":"เอกเกษตรเคมี","product":"ไตรโคลเพอร์","so":"SR-6909044","qty":6,"bonus":1,"unit":"ลัง","price1":380,"price2":342,"amount":25080,"ad":0,"sr":456,"adsr":456,"group":"H"},{"store":"อ.ทรัพย์กิจเกษตร","product":"กลูโฟซิเนต 15 เอสแอล","so":"SR-6903082","qty":50,"bonus":0,"unit":"ลัง","price1":247,"price2":247,"amount":74100,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อ.ทรัพย์กิจเกษตร","product":"อีมาเมกตินเบนโซเอต 5 ดับเบิ้ลยูจี","so":"SR-6903082","qty":10,"bonus":0,"unit":"ลัง","price1":240,"price2":238,"amount":48000,"ad":0,"sr":400,"adsr":400,"group":"I"},{"store":"อ.ทรัพย์กิจเกษตร","product":"แอมโนวิท","so":"SR-6903082","qty":1,"bonus":0,"unit":"ลัง","price1":1150,"price2":1100,"amount":4600,"ad":0,"sr":200,"adsr":200,"group":"S"},{"store":"อ.ทรัพย์กิจเกษตร","product":"แอลซี","so":"SR-6903083","qty":1,"bonus":0,"unit":"ลัง","price1":200,"price2":190,"amount":2400,"ad":0,"sr":120,"adsr":120,"group":"A"},{"store":"อ.ทรัพย์กิจเกษตร","product":"แอดวานเซอร์(13-13-13)","so":"SR-6903083","qty":1,"bonus":0,"unit":"ลัง","price1":1000,"price2":950,"amount":4000,"ad":0,"sr":200,"adsr":200,"group":"Z"},{"store":"อ.ทรัพย์กิจเกษตร","product":"ไบออนชิลด์","so":"SR-6903083","qty":1,"bonus":0,"unit":"ลัง","price1":1250,"price2":1250,"amount":5000,"ad":0,"sr":0,"adsr":0,"group":"A"},{"store":"อ.ทรัพย์กิจเกษตร","product":"ฮิวมิน พลัส","so":"SR-6903084","qty":1,"bonus":0,"unit":"ลัง","price1":100,"price2":75,"amount":1200,"ad":0,"sr":300,"adsr":300,"group":"M"},{"store":"อ.ทรัพย์กิจเกษตร","product":"โบรคลาส (Broclass)","so":"SR-6903084","qty":1,"bonus":0,"unit":"ลัง","price1":75,"price2":65,"amount":3000,"ad":0,"sr":400,"adsr":400,"group":"F"},{"store":"อ.ทรัพย์กิจเกษตร","product":"กลูโฟซิเนต 15 เอสแอล","so":"SR-6903114","qty":50,"bonus":0,"unit":"ลัง","price1":249,"price2":249,"amount":74700,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อ.ทรัพย์กิจเกษตร","product":"ฟีโนบูคาร์บ 50 อีซี","so":"SR-6904124","qty":1,"bonus":0,"unit":"ลัง","price1":213.4,"price2":203.7,"amount":2560.8,"ad":0,"sr":116.4,"adsr":116.4,"group":"I"},{"store":"อ.ทรัพย์กิจเกษตร","product":"อะบาเมกติน 1.8 อีซี ใสสีน้ำตาล (ฉลากโปรแอ็ก)","so":"SR-6904124","qty":2,"bonus":0,"unit":"ลัง","price1":121.25,"price2":121.25,"amount":2910,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"อ.ทรัพย์กิจเกษตร","product":"ฟีโนบูคาร์บ 50 อีซี","so":"SR-6909006","qty":1,"bonus":0,"unit":"ลัง","price1":213.4,"price2":184.3,"amount":2560.8,"ad":0,"sr":349.2,"adsr":349.2,"group":"I"},{"store":"อ.ทรัพย์กิจเกษตร","product":"อะบาเมกติน 1.8 อีซี ใสสีน้ำตาล (ฉลากโปรแอ็ก)","so":"SR-6909006","qty":1,"bonus":0,"unit":"ลัง","price1":121.25,"price2":106.7,"amount":1455,"ad":0,"sr":174.6,"adsr":174.6,"group":"I"},{"store":"อ.ทรัพย์กิจเกษตร","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6909136","qty":300,"bonus":0,"unit":"ลัง","price1":340,"price2":340,"amount":612000,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อ.ทรัพย์กิจเกษตร","product":"โฟนิวดอล 100 (ฉลากรีเทล)","so":"SR-6911133","qty":6,"bonus":0,"unit":"ลัง","price1":33.95,"price2":33.95,"amount":10185,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"อนุชาการเกษตร แม่ตาวใหม่","product":"ซีโรทอล","so":"SR-6905029","qty":1,"bonus":0,"unit":"ลัง","price1":125,"price2":125,"amount":1500,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อนุชาการเกษตร แม่ตาวใหม่","product":"ซีโรทอล","so":"SR-6905029","qty":5,"bonus":0,"unit":"ลัง","price1":450,"price2":450,"amount":13500,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อนุชาการเกษตร แม่ตาวใหม่","product":"ซีโรคอล","so":"SR-6905029","qty":1,"bonus":0,"unit":"ลัง","price1":250,"price2":225,"amount":5000,"ad":0,"sr":500,"adsr":500,"group":"H"},{"store":"อนุชาการเกษตร แม่ตาวใหม่","product":"ซีโรทอล","so":"SR-6906044","qty":5,"bonus":0,"unit":"ลัง","price1":450,"price2":450,"amount":13500,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อนุชาการเกษตร แม่ตาวใหม่","product":"ซีโรทอล","so":"SR-6906088","qty":1,"bonus":0,"unit":"ลัง","price1":125,"price2":125,"amount":1500,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"อนุชาการเกษตร แม่ตาวใหม่","product":"ซีโรทอล","so":"SR-6906088","qty":10,"bonus":0,"unit":"ลัง","price1":450,"price2":450,"amount":27000,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ชนนิภาการเกษตร จำกัด","product":"เจนทรอล","so":"SR-6906090","qty":2,"bonus":0,"unit":"ลัง","price1":360,"price2":340,"amount":8640,"ad":0,"sr":480,"adsr":480,"group":"F"},{"store":"ชนนิภาการเกษตร จำกัด","product":"เจนทรอล","so":"SR-6906090","qty":2,"bonus":0,"unit":"กล่อง","price1":185,"price2":180,"amount":7400,"ad":0,"sr":200,"adsr":200,"group":"F"},{"store":"ชนนิภาการเกษตร จำกัด","product":"ฟังตอล","so":"SR-6906090","qty":1,"bonus":0,"unit":"ลัง","price1":290,"price2":280,"amount":3480,"ad":0,"sr":120,"adsr":120,"group":"Z"},{"store":"ชนนิภาการเกษตร จำกัด","product":"เจนทรอล","so":"SR-6909045","qty":6,"bonus":1,"unit":"ลัง","price1":385,"price2":330,"amount":25410,"ad":0,"sr":1650,"adsr":1650,"group":"F"},{"store":"ชนนิภาการเกษตร จำกัด","product":"ควินคลอแรก 50 ดับเบิ้ลยูพี","so":"SR-6909045","qty":2,"bonus":0,"unit":"ลัง","price1":80,"price2":75,"amount":6400,"ad":0,"sr":400,"adsr":400,"group":"H"},{"store":"ก้าวหน้าการเกษตร","product":"โซรันอัพ","so":"SR-6906124","qty":5,"bonus":0,"unit":"ลัง","price1":390,"price2":378.3,"amount":11700,"ad":0,"sr":351,"adsr":351,"group":"H"},{"store":"ก้าวหน้าการเกษตร","product":"ทาลิเมท","so":"SR-6906124","qty":4,"bonus":0,"unit":"ลัง","price1":270,"price2":242,"amount":12960,"ad":0,"sr":1344,"adsr":1344,"group":"H"},{"store":"จ.จันทร์เคมีเกษตร","product":"ซีโอมิน","so":"SR-6904063","qty":1,"bonus":0,"unit":"ลัง","price1":350,"price2":350,"amount":4200,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"จ.จันทร์เคมีเกษตร","product":"ซีโอมิน","so":"SR-6904063","qty":1,"bonus":0,"unit":"ลัง","price1":190,"price2":190,"amount":3800,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"จ.จันทร์เคมีเกษตร","product":"แพนดารัส (Pandarus)","so":"SR-6904063","qty":1,"bonus":0,"unit":"ลัง","price1":300,"price2":300,"amount":3600,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"จ.จันทร์เคมีเกษตร","product":"โบรเซ็ตโต้","so":"SR-6905054","qty":10,"bonus":0,"unit":"ลัง","price1":490,"price2":490,"amount":29400,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"จ.จันทร์เคมีเกษตร","product":"โฟนิวดอล 100 (ฉลากรีเทล)","so":"SR-6910061","qty":6,"bonus":0,"unit":"ลัง","price1":35,"price2":35,"amount":10500,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"เข็กน้อยการเกษตร","product":"ไทแทน","so":"SR-6906069","qty":5,"bonus":0,"unit":"ลัง","price1":87.3,"price2":82.45,"amount":17460,"ad":0,"sr":970,"adsr":970,"group":"H"},{"store":"เข็กน้อยการเกษตร","product":"โปรเซเลบ 50","so":"SR-6908172","qty":25,"bonus":0,"unit":"กล่อง","price1":164.9,"price2":169.21,"amount":49470,"ad":0,"sr":-1293,"adsr":-1293,"group":"F"},{"store":"เข็กน้อยการเกษตร","product":"โพรพาโมคาร์บ 10% + เมทราแลกซิล 15%","so":"SR-6908172","qty":2,"bonus":0,"unit":"ลัง","price1":252.2,"price2":206.61,"amount":10088,"ad":0,"sr":1823.6,"adsr":1823.6,"group":"F"},{"store":"เข็กน้อยการเกษตร","product":"ไทแทน","so":"SR-6910107","qty":14,"bonus":2,"unit":"ลัง","price1":280,"price2":250.04,"amount":42000,"ad":0,"sr":-6.72,"adsr":-6.72,"group":"H"},{"store":"เข็กน้อยการเกษตร","product":"ไทแทน","so":"SR-6910107","qty":14,"bonus":2,"unit":"ลัง","price1":150,"price2":133.48,"amount":37500,"ad":0,"sr":125.6,"adsr":125.6,"group":"H"},{"store":"เข็กน้อยการเกษตร","product":"ไมโคร สเปรย์ (กระปุก)","so":"SR-6910107","qty":6,"bonus":1,"unit":"กล่อง","price1":245,"price2":218,"amount":16170,"ad":0,"sr":474,"adsr":474,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"โบรเซ็ตโต้","so":"SR-6903162","qty":1,"bonus":0,"unit":"ลัง","price1":140,"price2":130,"amount":1680,"ad":0,"sr":120,"adsr":120,"group":"H"},{"store":"คลีนิกพืชบางพระ59","product":"โบรเซ็ตโต้","so":"SR-6903162","qty":1,"bonus":0,"unit":"ลัง","price1":500,"price2":480,"amount":3000,"ad":0,"sr":120,"adsr":120,"group":"H"},{"store":"คลีนิกพืชบางพระ59","product":"มายแคลแม๊กซ์","so":"SR-6903162","qty":1,"bonus":0,"unit":"ลัง","price1":290,"price2":280,"amount":3480,"ad":0,"sr":120,"adsr":120,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"เบต้า-เอ็กซ์ (ฝาแดง)","so":"SR-6903163","qty":1,"bonus":0,"unit":"ลัง","price1":220,"price2":200,"amount":4400,"ad":0,"sr":400,"adsr":400,"group":"G"},{"store":"คลีนิกพืชบางพระ59","product":"ฮิวมินโฟล","so":"SR-6903163","qty":1,"bonus":0,"unit":"ลัง","price1":150,"price2":150,"amount":1800,"ad":0,"sr":0,"adsr":0,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"กลูโคซาน","so":"SR-6903163","qty":1,"bonus":0,"unit":"ลัง","price1":220,"price2":210,"amount":2640,"ad":0,"sr":120,"adsr":120,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"นิกกี้ 30","so":"SR-6903164","qty":2,"bonus":0,"unit":"ลัง","price1":90,"price2":90,"amount":9000,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"คลีนิกพืชบางพระ59","product":"แอลซี","so":"SR-6905019","qty":1,"bonus":0,"unit":"ลัง","price1":220,"price2":190,"amount":2640,"ad":0,"sr":360,"adsr":360,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"จิก้า 35","so":"SR-6905019","qty":1,"bonus":0,"unit":"ลัง","price1":250,"price2":245,"amount":3000,"ad":0,"sr":60,"adsr":60,"group":"I"},{"store":"คลีนิกพืชบางพระ59","product":"มายแคลแม๊กซ์","so":"SR-6905019","qty":2,"bonus":0,"unit":"ลัง","price1":290,"price2":290,"amount":6960,"ad":0,"sr":0,"adsr":0,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"ซิกม่าเฟิร์ส","so":"SR-6905046","qty":2,"bonus":0,"unit":"ลัง","price1":17.46,"price2":15.52,"amount":4190.4,"ad":0,"sr":465.6,"adsr":465.6,"group":"R"},{"store":"คลีนิกพืชบางพระ59","product":"กลูโคซาน","so":"SR-6905149","qty":2,"bonus":0,"unit":"ลัง","price1":230,"price2":210,"amount":5520,"ad":0,"sr":480,"adsr":480,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"ซินจา","so":"SR-6905149","qty":1,"bonus":0,"unit":"ลัง","price1":280,"price2":260,"amount":5600,"ad":0,"sr":400,"adsr":400,"group":"F"},{"store":"คลีนิกพืชบางพระ59","product":"โปรเซเลบ 50 (Proselab 50)","so":"SR-6905149","qty":2,"bonus":0,"unit":"ลัง","price1":240,"price2":190,"amount":5760,"ad":0,"sr":1200,"adsr":1200,"group":"F"},{"store":"คลีนิกพืชบางพระ59","product":"แอลซี","so":"SR-6905150","qty":2,"bonus":0,"unit":"ลัง","price1":220,"price2":190,"amount":5280,"ad":0,"sr":720,"adsr":720,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"มายแคลแม๊กซ์","so":"SR-6905150","qty":3,"bonus":1,"unit":"ลัง","price1":290,"price2":276,"amount":6960,"ad":0,"sr":-2976,"adsr":-2976,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"ไมโคร สเปรย์ (กระปุก)","so":"SR-6905150","qty":1,"bonus":0,"unit":"กล่อง","price1":270,"price2":260,"amount":3240,"ad":0,"sr":120,"adsr":120,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"อาร์-เจนท์","so":"SR-6905151","qty":2,"bonus":0,"unit":"ลัง","price1":380,"price2":350,"amount":15200,"ad":0,"sr":1200,"adsr":1200,"group":"I"},{"store":"คลีนิกพืชบางพระ59","product":"ฟังตอล","so":"SR-6905151","qty":2,"bonus":0,"unit":"ลัง","price1":300,"price2":280,"amount":7200,"ad":0,"sr":480,"adsr":480,"group":"Z"},{"store":"คลีนิกพืชบางพระ59","product":"ไทแทน","so":"SR-6906158","qty":11,"bonus":1,"unit":"ลัง","price1":291,"price2":263.84,"amount":34920,"ad":0,"sr":93.12,"adsr":93.12,"group":"H"},{"store":"คลีนิกพืชบางพระ59","product":"ไทแทน","so":"SR-6906158","qty":6,"bonus":1,"unit":"ลัง","price1":164.9,"price2":141.62,"amount":18139,"ad":0,"sr":1144.6,"adsr":1144.6,"group":"H"},{"store":"คลีนิกพืชบางพระ59","product":"ไฟคอม","so":"SR-6907034","qty":2,"bonus":0,"unit":"ลัง","price1":250,"price2":190,"amount":6000,"ad":0,"sr":1440,"adsr":1440,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"มาย ซิงค์","so":"SR-6907034","qty":1,"bonus":0,"unit":"ลัง","price1":330,"price2":320,"amount":3960,"ad":0,"sr":120,"adsr":120,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"มายแคลแม๊กซ์","so":"SR-6907034","qty":3,"bonus":1,"unit":"ลัง","price1":290,"price2":276,"amount":6960,"ad":0,"sr":-2976,"adsr":-2976,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"เบต้า-เอ็กซ์ (ฝาแดง)","so":"SR-6907035","qty":1,"bonus":0,"unit":"ลัง","price1":220,"price2":200,"amount":4400,"ad":0,"sr":400,"adsr":400,"group":"G"},{"store":"คลีนิกพืชบางพระ59","product":"เจนทรอล","so":"SR-6907035","qty":3,"bonus":0,"unit":"ลัง","price1":390,"price2":330,"amount":14040,"ad":0,"sr":2160,"adsr":2160,"group":"F"},{"store":"คลีนิกพืชบางพระ59","product":"โปรเซเลบ 50 (Proselab 50)","so":"SR-6907035","qty":5,"bonus":0,"unit":"ลัง","price1":240,"price2":184,"amount":14400,"ad":0,"sr":3360,"adsr":3360,"group":"F"},{"store":"คลีนิกพืชบางพระ59","product":"BALANZA(0-52-34)","so":"SR-6907036","qty":1,"bonus":0,"unit":"ลัง","price1":130,"price2":110,"amount":3250,"ad":0,"sr":500,"adsr":500,"group":"R"},{"store":"คลีนิกพืชบางพระ59","product":"BALANZA(13-0-46)","so":"SR-6907036","qty":1,"bonus":0,"unit":"ลัง","price1":110,"price2":90,"amount":2750,"ad":0,"sr":500,"adsr":500,"group":"R"},{"store":"คลีนิกพืชบางพระ59","product":"มาย ซิงค์","so":"SR-6909013","qty":1,"bonus":0,"unit":"ลัง","price1":330,"price2":320,"amount":3960,"ad":0,"sr":120,"adsr":120,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"กลูโคซาน","so":"SR-6909013","qty":3,"bonus":0,"unit":"ลัง","price1":230,"price2":200,"amount":8280,"ad":0,"sr":1080,"adsr":1080,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"มายแคลแม๊กซ์","so":"SR-6909013","qty":6,"bonus":1,"unit":"ลัง","price1":290,"price2":276,"amount":19140,"ad":0,"sr":-732,"adsr":-732,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"ฮิวมิน พลัส","so":"SR-6909014","qty":1,"bonus":0,"unit":"ลัง","price1":110,"price2":80,"amount":1320,"ad":0,"sr":360,"adsr":360,"group":"M"},{"store":"คลีนิกพืชบางพระ59","product":"แอลซี","so":"SR-6909015","qty":1,"bonus":0,"unit":"ลัง","price1":220,"price2":190,"amount":2640,"ad":0,"sr":360,"adsr":360,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"เจนทรอล","so":"SR-6909015","qty":2,"bonus":0,"unit":"ลัง","price1":390,"price2":330,"amount":9360,"ad":0,"sr":1440,"adsr":1440,"group":"F"},{"store":"คลีนิกพืชบางพระ59","product":"โปรเซเลบ 50 (Proselab 50)","so":"SR-6909015","qty":11,"bonus":1,"unit":"ลัง","price1":240,"price2":178,"amount":28800,"ad":0,"sr":5304,"adsr":5304,"group":"F"},{"store":"คลีนิกพืชบางพระ59","product":"ไฟคอม","so":"SR-6909135","qty":2,"bonus":0,"unit":"ลัง","price1":250,"price2":190,"amount":6000,"ad":0,"sr":1440,"adsr":1440,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"ไบออนชิลด์","so":"SR-6910033","qty":1,"bonus":0,"unit":"ลัง","price1":90,"price2":80,"amount":3600,"ad":0,"sr":400,"adsr":400,"group":"A"},{"store":"คลีนิกพืชบางพระ59","product":"กลูโคซาน","so":"SR-6910033","qty":2,"bonus":0,"unit":"ลัง","price1":230,"price2":210,"amount":5520,"ad":0,"sr":480,"adsr":480,"group":"A"},{"store":"เกษตร 85 จำกัด","product":"พูรัส","so":"SR-6903161","qty":6,"bonus":0,"unit":"ลัง","price1":373,"price2":370,"amount":26856,"ad":0,"sr":216,"adsr":216,"group":"F"},{"store":"เกษตร 85 จำกัด","product":"พูรัส","so":"SR-6903161","qty":5,"bonus":0,"unit":"ลัง","price1":195,"price2":190,"amount":19500,"ad":0,"sr":500,"adsr":500,"group":"F"},{"store":"เกษตร 85 จำกัด","product":"เฮกซะโคลนาโซล 5 เอสซี","so":"SR-6903161","qty":11,"bonus":1,"unit":"ลัง","price1":140,"price2":116,"amount":16800,"ad":0,"sr":1488,"adsr":1488,"group":"F"},{"store":"เกษตร 85 จำกัด","product":"ไตรโคลเพอร์","so":"SR-6906055","qty":5,"bonus":0,"unit":"ลัง","price1":360,"price2":360,"amount":21600,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"กรกิจเกษตร","product":"พีนอกซูแลม 2.5 โอดี","so":"SR-6905069","qty":2,"bonus":0,"unit":"ลัง","price1":194,"price2":179.45,"amount":7760,"ad":0,"sr":582,"adsr":582,"group":"H"},{"store":"ลีพัฒนาการเกษตร","product":"ไทแทน","so":"SR-6905087","qty":2,"bonus":0,"unit":"ลัง","price1":170,"price2":150,"amount":6800,"ad":0,"sr":800,"adsr":800,"group":"H"},{"store":"ลิ้มเจริญกิจเกษตร","product":"ซีโรทอล","so":"SR-6903166","qty":5,"bonus":0,"unit":"ลัง","price1":120,"price2":120,"amount":7200,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ลิ้มเจริญกิจเกษตร","product":"ซีโรทอล","so":"SR-6904002","qty":5,"bonus":0,"unit":"ลัง","price1":430,"price2":430,"amount":12900,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ลิ้มเจริญกิจเกษตร","product":"ซีโรทอล","so":"SR-6906062","qty":5,"bonus":0,"unit":"ลัง","price1":320,"price2":320,"amount":9600,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ลิ้มเจริญกิจเกษตร","product":"โซรันอัพ","so":"SR-6906062","qty":5,"bonus":0,"unit":"ลัง","price1":390,"price2":382,"amount":11700,"ad":0,"sr":240,"adsr":240,"group":"H"},{"store":"ลิ้มเจริญกิจเกษตร","product":"ซีโรทอล","so":"SR-6906122","qty":10,"bonus":0,"unit":"ลัง","price1":320,"price2":314,"amount":19200,"ad":0,"sr":360,"adsr":360,"group":"H"},{"store":"ลิ้มเจริญกิจเกษตร","product":"ซีโรทอล","so":"SR-6910030","qty":5,"bonus":0,"unit":"ลัง","price1":105,"price2":100,"amount":6300,"ad":0,"sr":300,"adsr":300,"group":"H"},{"store":"ลานหอยพืชผล","product":"ทีบุโนะ","so":"SR-6903134","qty":1,"bonus":0,"unit":"กล่อง","price1":190,"price2":180,"amount":3800,"ad":0,"sr":200,"adsr":200,"group":"F"},{"store":"ลานหอยพืชผล","product":"เฮอร์ริเทจ","so":"SR-6903134","qty":1,"bonus":0,"unit":"ลัง","price1":100,"price2":100,"amount":5000,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"แม่เงินการเกษตร","product":"โบรเซ็ตโต้","so":"SR-6905068","qty":5,"bonus":0,"unit":"ลัง","price1":140,"price2":135,"amount":8400,"ad":0,"sr":300,"adsr":300,"group":"H"},{"store":"แม่เงินการเกษตร","product":"โซรันอัพ","so":"SR-6905068","qty":10,"bonus":0,"unit":"ลัง","price1":390,"price2":390,"amount":23400,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"แม่เงินการเกษตร","product":"โฟร์ดีม่า","so":"SR-6905086","qty":50,"bonus":0,"unit":"ลัง","price1":110,"price2":107.8,"amount":66000,"ad":0,"sr":1320,"adsr":1320,"group":"H"},{"store":"นุ๊กนิก 65","product":"ไมโคร สเปรย์","so":"SR-6903141","qty":1,"bonus":0,"unit":"ลัง","price1":29.1,"price2":29.1,"amount":3492,"ad":0,"sr":0,"adsr":0,"group":"M"},{"store":"โภควัตรเทคโนเกษตร","product":"แลมบ์ดา ไซฮาโลทริน 2.5 อีซี","so":"SR-6903046","qty":240,"bonus":0,"unit":"ลัง","price1":90,"price2":90,"amount":259200,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"โภควัตรเทคโนเกษตร","product":"เดลทาเมทริน 3 อีซี","so":"SR-6903140","qty":35,"bonus":0,"unit":"ลัง","price1":185,"price2":184,"amount":77700,"ad":0,"sr":420,"adsr":420,"group":"I"},{"store":"โภควัตรเทคโนเกษตร","product":"แลมบ์ดา ไซฮาโลทริน 2.5 อีซี","so":"SR-6904078","qty":68,"bonus":0,"unit":"ลัง","price1":115,"price2":115,"amount":93840,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"โภควัตรเทคโนเกษตร","product":"ออลก้า","so":"SR-6905141","qty":50,"bonus":0,"unit":"ลัง","price1":245,"price2":242.52,"amount":147000,"ad":0,"sr":1488,"adsr":1488,"group":"C"},{"store":"โภควัตรเทคโนเกษตร","product":"ควินคลอแรก 50 ดับเบิ้ลยูพี","so":"SR-6906123","qty":58,"bonus":8,"unit":"ลัง","price1":70,"price2":60,"amount":140000,"ad":0,"sr":800,"adsr":800,"group":"H"},{"store":"โภควัตรเทคโนเกษตร","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6908026","qty":50,"bonus":0,"unit":"ลัง","price1":115,"price2":111,"amount":69000,"ad":0,"sr":2400,"adsr":2400,"group":"H"},{"store":"โภควัตรเทคโนเกษตร","product":"เดลทาเมทริน 3 อีซี","so":"SR-6908134","qty":100,"bonus":0,"unit":"ลัง","price1":169.75,"price2":167.77,"amount":203700,"ad":0,"sr":2376,"adsr":2376,"group":"I"},{"store":"โภควัตรเทคโนเกษตร","product":"ไทโอฟาฟาเนต-เมทิล50","so":"SR-6910062","qty":25,"bonus":3,"unit":"ลัง","price1":281.3,"price2":233.77,"amount":74263.2,"ad":0,"sr":4132.2,"adsr":4132.2,"group":"F"},{"store":"โภควัตรเทคโนเกษตร","product":"เฟนโทเอต 50 อีซี (สูตรเย็น)","so":"SR-6910062","qty":50,"bonus":0,"unit":"ลัง","price1":317.19,"price2":305.55,"amount":190314,"ad":0,"sr":6984,"adsr":6984,"group":"I"},{"store":"โภควัตรเทคโนเกษตร","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6910106","qty":25,"bonus":0,"unit":"ลัง","price1":360,"price2":357.7,"amount":54000,"ad":0,"sr":345,"adsr":345,"group":"H"},{"store":"โภควัตรเทคโนเกษตร","product":"ฟิโต้-นิค","so":"SR-6910169","qty":50,"bonus":0,"unit":"ลัง","price1":380,"price2":320,"amount":228000,"ad":0,"sr":36000,"adsr":36000,"group":"A"},{"store":"โภควัตรเทคโนเกษตร","product":"กลูโฟซิเนต 15 เอสแอล","so":"SR-6910169","qty":250,"bonus":0,"unit":"ลัง","price1":280,"price2":300,"amount":420000,"ad":0,"sr":-30000,"adsr":-30000,"group":"H"},{"store":"เพ็ญการเกษตร","product":"ไซเพอร์เมทริน 35 อีซี","so":"SR-6905028","qty":1,"bonus":0,"unit":"ลัง","price1":257.05,"price2":232.8,"amount":3084.6,"ad":0,"sr":291,"adsr":291,"group":"I"},{"store":"เพ็ญการเกษตร","product":"เฮกซากอน (แพ็คนอก)","so":"SR-6905028","qty":1,"bonus":0,"unit":"ลัง","price1":164.9,"price2":145.5,"amount":1978.8,"ad":0,"sr":232.8,"adsr":232.8,"group":"F"},{"store":"เพ็ญการเกษตร","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6905028","qty":2,"bonus":0,"unit":"ลัง","price1":373.45,"price2":373.45,"amount":4481.4,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"เพ็ญการเกษตร","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6905140","qty":2,"bonus":0,"unit":"ลัง","price1":116.4,"price2":113.49,"amount":2793.6,"ad":0,"sr":69.84,"adsr":69.84,"group":"H"},{"store":"เพ็ญการเกษตร","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6905140","qty":4,"bonus":0,"unit":"ลัง","price1":373.45,"price2":373.45,"amount":8962.8,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ประดิษฐเคมีการเกษตร จำกัด","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6906121","qty":25,"bonus":0,"unit":"ลัง","price1":115,"price2":112,"amount":34500,"ad":0,"sr":900,"adsr":900,"group":"H"},{"store":"ประดิษฐเคมีการเกษตร จำกัด","product":"นางวันทอง","so":"SR-6907048","qty":1,"bonus":0,"unit":"ลัง","price1":150,"price2":150,"amount":14400,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"รุ่งเรืองการเกษตร 1","product":"ฟีโนบูคาร์บ 50 อีซี","so":"SR-6903177","qty":21,"bonus":0,"unit":"ลัง","price1":184.3,"price2":184.3,"amount":46443.6,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"รุ่งเรืองการเกษตร 1","product":"ฟีโนบูคาร์บ 50 อีซี","so":"SR-6904067","qty":29,"bonus":0,"unit":"ลัง","price1":200,"price2":200,"amount":69600,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"รุ่งเรืองการเกษตร 1","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6906043","qty":2,"bonus":0,"unit":"ลัง","price1":120,"price2":117,"amount":2880,"ad":0,"sr":72,"adsr":72,"group":"H"},{"store":"รุ่งเรืองการเกษตร 1","product":"โรซาเรีย","so":"SR-6907054","qty":1,"bonus":0,"unit":"ลัง","price1":300,"price2":300,"amount":3600,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"รุ่งเรืองการเกษตร 1","product":"2,4-ดี+พิโคลแรม 56.8 เอสแอล","so":"SR-6907055","qty":6,"bonus":1,"unit":"ลัง","price1":210,"price2":185,"amount":13860,"ad":0,"sr":540,"adsr":540,"group":"H"},{"store":"รุ่งเรืองการเกษตร 1","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6907055","qty":2,"bonus":0,"unit":"ลัง","price1":120,"price2":117,"amount":2880,"ad":0,"sr":72,"adsr":72,"group":"H"},{"store":"รุ่งเรืองการเกษตร 1","product":"แรมบาร์ด","so":"SR-6907055","qty":20,"bonus":0,"unit":"ลัง","price1":175,"price2":176.72,"amount":42000,"ad":0,"sr":-412.8,"adsr":-412.8,"group":"I"},{"store":"เรืองเกษตร 2555","product":"จิก้า 35สูตรเย็น","so":"SR-6908018","qty":5,"bonus":0,"unit":"ลัง","price1":260,"price2":255,"amount":15600,"ad":0,"sr":300,"adsr":300,"group":"I"},{"store":"สมบูรณ์พูนทรัพย์","product":"ไทแทน","so":"SR-6903116","qty":2,"bonus":0,"unit":"ลัง","price1":290,"price2":250,"amount":6960,"ad":0,"sr":960,"adsr":960,"group":"H"},{"store":"สมบูรณ์พูนทรัพย์","product":"จิก้า 35สูตรเย็น","so":"SR-6903116","qty":2,"bonus":0,"unit":"ลัง","price1":260,"price2":240,"amount":6240,"ad":0,"sr":480,"adsr":480,"group":"I"},{"store":"สมบูรณ์พูนทรัพย์","product":"ไซเปอร์ฟอส (สูตรเย็น)","so":"SR-6903116","qty":2,"bonus":0,"unit":"ลัง","price1":330,"price2":320,"amount":7920,"ad":0,"sr":240,"adsr":240,"group":"I"},{"store":"สมบูรณ์พูนทรัพย์","product":"โฟร์ดีม่า","so":"SR-6903117","qty":2,"bonus":0,"unit":"ลัง","price1":115,"price2":110,"amount":2760,"ad":0,"sr":120,"adsr":120,"group":"H"},{"store":"สมบูรณ์พูนทรัพย์","product":"โบรเซ็ตโต้","so":"SR-6903117","qty":2,"bonus":0,"unit":"ลัง","price1":130,"price2":130,"amount":3120,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สมบูรณ์พูนทรัพย์","product":"โซรันอัพ","so":"SR-6905083","qty":5,"bonus":0,"unit":"ลัง","price1":390,"price2":390,"amount":11700,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สังคมการเกษตร","product":"ซีโรทอล","so":"SR-6904031","qty":25,"bonus":0,"unit":"ลัง","price1":295,"price2":292.04,"amount":44250,"ad":0,"sr":444,"adsr":444,"group":"H"},{"store":"สังคมการเกษตร","product":"ทาลิเมท","so":"SR-6904031","qty":15,"bonus":0,"unit":"ลัง","price1":230,"price2":228.48,"amount":41400,"ad":0,"sr":273.6,"adsr":273.6,"group":"H"},{"store":"สังคมการเกษตร","product":"2,4- ดี+พิโคลแรม 56.8 เอสแอล","so":"SR-6906054","qty":13,"bonus":3,"unit":"ลัง","price1":295,"price2":190,"amount":35400,"ad":0,"sr":5760,"adsr":5760,"group":"H"},{"store":"สังคมการเกษตร","product":"เดนไดม่าร์ ขวดอลูมิเนียม","so":"SR-6907033","qty":1,"bonus":0,"unit":"ลัง","price1":38,"price2":37,"amount":3800,"ad":0,"sr":100,"adsr":100,"group":"I"},{"store":"สังคมการเกษตร","product":"ซีโรทอล","so":"SR-6908095","qty":25,"bonus":0,"unit":"ลัง","price1":295,"price2":293,"amount":44250,"ad":0,"sr":300,"adsr":300,"group":"H"},{"store":"สังคมการเกษตร","product":"2,4-ดี+พิโคลแรม 56.8 เอสแอล","so":"SR-6909062","qty":11,"bonus":1,"unit":"ลัง","price1":230,"price2":180,"amount":27600,"ad":0,"sr":3840,"adsr":3840,"group":"H"},{"store":"สังคมการเกษตร","product":"เดนไดม่าร์ ขวดอลูมิเนียม","so":"SR-6912008","qty":1,"bonus":0,"unit":"ลัง","price1":38,"price2":37,"amount":3800,"ad":0,"sr":100,"adsr":100,"group":"I"},{"store":"สิทธิการเกษตร","product":"ซีโรทอล","so":"SR-6903160","qty":1,"bonus":0,"unit":"ลัง","price1":106.7,"price2":87.3,"amount":1280.4,"ad":0,"sr":232.8,"adsr":232.8,"group":"H"},{"store":"สิทธิการเกษตร","product":"โทะเซะกิ(ฉลากฟ้า)","so":"SR-6906046","qty":1,"bonus":0,"unit":"ลัง","price1":42.68,"price2":42.68,"amount":2134,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สิทธิการเกษตร","product":"เฮกซากอน","so":"SR-6906046","qty":1,"bonus":0,"unit":"ลัง","price1":135.8,"price2":130.95,"amount":1629.6,"ad":0,"sr":58.2,"adsr":58.2,"group":"F"},{"store":"สิทธิการเกษตร","product":"โซรันอัพ","so":"SR-6906046","qty":1,"bonus":0,"unit":"ลัง","price1":116.4,"price2":116.4,"amount":1396.8,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สิทธิการเกษตร","product":"ซีโรทอล","so":"SR-6907039","qty":1,"bonus":0,"unit":"ลัง","price1":106.7,"price2":97,"amount":1280.4,"ad":0,"sr":116.4,"adsr":116.4,"group":"H"},{"store":"สิทธิการเกษตร","product":"โซรันอัพ","so":"SR-6907039","qty":5,"bonus":0,"unit":"ลัง","price1":378.3,"price2":378.3,"amount":11349,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สิทธิการเกษตร","product":"ฟีนาเพอร์ (ฉลากเขียว)","so":"SR-6907096","qty":1,"bonus":0,"unit":"ลัง","price1":223.1,"price2":203.7,"amount":4462,"ad":0,"sr":388,"adsr":388,"group":"I"},{"store":"สาครกิจเจริญ","product":"อีมาเมกตินเบนโซเอต 5 ดับเบิ้ลยูจี","so":"SR-6904082","qty":1,"bonus":0,"unit":"ถัง","price1":30,"price2":30,"amount":6000,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สาครกิจเจริญ","product":"ซีโรทอล","so":"SR-6906097","qty":2,"bonus":0,"unit":"ลัง","price1":125,"price2":125,"amount":3000,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สาครกิจเจริญ","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6906097","qty":3,"bonus":0,"unit":"ลัง","price1":120,"price2":117,"amount":4320,"ad":0,"sr":108,"adsr":108,"group":"H"},{"store":"สาครกิจเจริญ","product":"โซรันอัพ(แกลลอนขาว)","so":"SR-6907083","qty":5,"bonus":0,"unit":"ลัง","price1":375,"price2":374.36,"amount":11250,"ad":0,"sr":19.2,"adsr":19.2,"group":"H"},{"store":"สาครกิจเจริญ","product":"โซรันอัพ(แกลลอนแดง)","so":"SR-6907083","qty":5,"bonus":0,"unit":"ลัง","price1":375,"price2":374.36,"amount":11250,"ad":0,"sr":19.2,"adsr":19.2,"group":"H"},{"store":"สาครกิจเจริญ","product":"โฟนิวดอล 100 (ฉลากรีเทล)","so":"SR-6907083","qty":1,"bonus":0,"unit":"ลัง","price1":35,"price2":35,"amount":1750,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สาครกิจเจริญ","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6907084","qty":10,"bonus":0,"unit":"ลัง","price1":365,"price2":365,"amount":21900,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สาครกิจเจริญ","product":"โฟนิวดอล 100 (ฉลากรีเทล)","so":"SR-6907084","qty":5,"bonus":0,"unit":"ลัง","price1":35,"price2":34,"amount":8750,"ad":0,"sr":250,"adsr":250,"group":"I"},{"store":"สาครกิจเจริญ","product":"โรซาเรีย","so":"SR-6907135","qty":6,"bonus":1,"unit":"ลัง","price1":330,"price2":300,"amount":21780,"ad":0,"sr":180,"adsr":180,"group":"I"},{"store":"สาครกิจเจริญ","product":"โฟนิวดอล 100 (ฉลากรีเทล)","so":"SR-6909061","qty":2,"bonus":0,"unit":"ลัง","price1":35,"price2":35,"amount":3500,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สาครกิจเจริญ","product":"ซีโรทอล","so":"SR-6910108","qty":5,"bonus":0,"unit":"ลัง","price1":100,"price2":100,"amount":6000,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สกัดการเกษตร","product":"ซาร่าห์","so":"SR-6904127","qty":1,"bonus":0,"unit":"กล่อง","price1":180,"price2":170,"amount":3600,"ad":0,"sr":200,"adsr":200,"group":"A"},{"store":"สกัดการเกษตร","product":"ซาร่าห์ (ฉลากสีส้ม)","so":"SR-6904127","qty":1,"bonus":0,"unit":"ลัง","price1":330,"price2":320,"amount":3960,"ad":0,"sr":120,"adsr":120,"group":"A"},{"store":"สกัดการเกษตร","product":"ไดอะซินอน 60 อีซี","so":"SR-6904127","qty":2,"bonus":0,"unit":"ลัง","price1":290,"price2":290,"amount":6960,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สกัดการเกษตร","product":"เซเนท 50","so":"SR-6904128","qty":1,"bonus":0,"unit":"ลัง","price1":380,"price2":380,"amount":4560,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สกัดการเกษตร","product":"ไดอะซินอน 60 อีซี","so":"SR-6910016","qty":3,"bonus":0,"unit":"ลัง","price1":290,"price2":280,"amount":10440,"ad":0,"sr":360,"adsr":360,"group":"I"},{"store":"สกัดเคมีเกษตร จำกัด","product":"ไพริดาเบน 20","so":"SR-6905070","qty":1,"bonus":0,"unit":"ลัง","price1":35,"price2":35,"amount":1750,"ad":0,"sr":0,"adsr":0,"group":"C"},{"store":"สกัดเคมีเกษตร จำกัด","product":"สเตท็อค","so":"SR-6905070","qty":1,"bonus":0,"unit":"ลัง","price1":120,"price2":100,"amount":4800,"ad":0,"sr":800,"adsr":800,"group":"H"},{"store":"สกัดเคมีเกษตร จำกัด","product":"อัลโตซิด เอสพี","so":"SR-6905070","qty":1,"bonus":0,"unit":"ลัง","price1":55,"price2":42,"amount":2750,"ad":0,"sr":650,"adsr":650,"group":"I"},{"store":"สกัดเคมีเกษตร จำกัด","product":"ไดอะซินอน 60 อีซี","so":"SR-6906045","qty":2,"bonus":0,"unit":"ลัง","price1":290,"price2":289.1,"amount":6960,"ad":0,"sr":21.6,"adsr":21.6,"group":"I"},{"store":"สกัดเคมีเกษตร จำกัด","product":"ซาร่าห์ (ฉลากสีส้ม)","so":"SR-6908129","qty":1,"bonus":0,"unit":"ลัง","price1":330,"price2":320,"amount":3960,"ad":0,"sr":120,"adsr":120,"group":"A"},{"store":"สกัดเคมีเกษตร จำกัด","product":"ไดอะซินอน 60 อีซี","so":"SR-6908129","qty":2,"bonus":0,"unit":"ลัง","price1":290,"price2":280,"amount":6960,"ad":0,"sr":240,"adsr":240,"group":"I"},{"store":"สกัดเคมีเกษตร จำกัด","product":"เซเนท 50","so":"SR-6908129","qty":2,"bonus":0,"unit":"ลัง","price1":380,"price2":330,"amount":9120,"ad":0,"sr":1200,"adsr":1200,"group":"I"},{"store":"สกัดเคมีเกษตร จำกัด","product":"ซาร่าห์","so":"SR-6909138","qty":1,"bonus":0,"unit":"กล่อง","price1":180,"price2":170,"amount":3600,"ad":0,"sr":200,"adsr":200,"group":"A"},{"store":"สกัดเคมีเกษตร จำกัด","product":"ซาร่าห์ (ฉลากสีส้ม)","so":"SR-6909138","qty":2,"bonus":0,"unit":"ลัง","price1":330,"price2":320,"amount":7920,"ad":0,"sr":240,"adsr":240,"group":"A"},{"store":"สันกลาง","product":"กลูโฟซิเนต 15 เอสแอล","so":"SR-6906100","qty":2,"bonus":0,"unit":"ลัง","price1":300.7,"price2":300.7,"amount":3608.4,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สันกลาง","product":"ไกลโฟเซต-ไอโซโพรพิลแอมโมเนียม","so":"SR-6906100","qty":5,"bonus":0,"unit":"ลัง","price1":368.6,"price2":368.6,"amount":11058,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สันกลาง","product":"โฟนิวดอล 100 (ฉลากรีเทล)","so":"SR-6906100","qty":2,"bonus":0,"unit":"ลัง","price1":33.95,"price2":33.95,"amount":3395,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สันกลาง","product":"กลูโฟซิเนต 15 เอสแอล","so":"SR-6909133","qty":10,"bonus":0,"unit":"ลัง","price1":300.7,"price2":279.36,"amount":18042,"ad":0,"sr":1280.4,"adsr":1280.4,"group":"H"},{"store":"สันกลาง","product":"ซีโรทอล","so":"SR-6909133","qty":3,"bonus":0,"unit":"ลัง","price1":97,"price2":97,"amount":3492,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"สันกลาง","product":"ไทอะมีทอกแซม 25ดับเบิ้ลยูจี","so":"SR-6909133","qty":2,"bonus":0,"unit":"ลัง","price1":174.6,"price2":174.6,"amount":6984,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"สันกลาง","product":"2,4-ดี+พิโคลแรม 56.8 เอสแอล","so":"SR-6909134","qty":1,"bonus":0,"unit":"ลัง","price1":194,"price2":184.3,"amount":2328,"ad":0,"sr":116.4,"adsr":116.4,"group":"H"},{"store":"สันกลาง","product":"2,4-ดี+พิโคลแรม 56.8 เอสแอล","so":"SR-6909134","qty":1,"bonus":0,"unit":"ลัง","price1":106.7,"price2":101.85,"amount":2134,"ad":0,"sr":97,"adsr":97,"group":"H"},{"store":"สันกลาง","product":"ไทอะมีทอกแซม 25ดับเบิ้ลยูจี","so":"SR-6909134","qty":1,"bonus":0,"unit":"ลัง","price1":24.25,"price2":25.22,"amount":2425,"ad":0,"sr":-97,"adsr":-97,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"ดาครอไพด์ (ฉลากโปรแอ็ก)","so":"SR-6910036","qty":6,"bonus":1,"unit":"ลัง","price1":210,"price2":204,"amount":13860,"ad":0,"sr":-828,"adsr":-828,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"โบโรเจล","so":"SR-6910036","qty":2,"bonus":0,"unit":"ลัง","price1":230,"price2":210,"amount":5520,"ad":0,"sr":480,"adsr":480,"group":"M"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"ซาร่าห์ (ฉลากส้ม)","so":"SR-6910060","qty":1,"bonus":0,"unit":"กล่อง","price1":180,"price2":170,"amount":3600,"ad":0,"sr":200,"adsr":200,"group":"A"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"โพรพาโมคาร์บไฮโดคลอไรด์ 10% + เมทราแลกซิล 15%","so":"SR-6910063","qty":2,"bonus":0,"unit":"ลัง","price1":220,"price2":204.48,"amount":8800,"ad":0,"sr":620.8,"adsr":620.8,"group":"F"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"ไซเพอร์เมทริน+อีไทออน 5+40 อีซี","so":"SR-6910063","qty":2,"bonus":0,"unit":"ลัง","price1":300,"price2":303.62,"amount":7200,"ad":0,"sr":-86.88,"adsr":-86.88,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"โรซาเรีย","so":"SR-6910063","qty":2,"bonus":0,"unit":"ลัง","price1":285,"price2":279.36,"amount":6840,"ad":0,"sr":135.36,"adsr":135.36,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"อีเอ็มบี","so":"SR-6911128","qty":6,"bonus":0,"unit":"ลัง","price1":190,"price2":185.28,"amount":13680,"ad":0,"sr":339.84,"adsr":339.84,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"ไซเพอร์เมทริน+อีไทออน 5+40 อีซี","so":"SR-6911128","qty":6,"bonus":0,"unit":"ลัง","price1":300,"price2":300.48,"amount":21600,"ad":0,"sr":-34.56,"adsr":-34.56,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"โรซาเรีย","so":"SR-6911128","qty":6,"bonus":0,"unit":"ลัง","price1":275,"price2":270.72,"amount":19800,"ad":0,"sr":308.16,"adsr":308.16,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"แลมบ์ดา ไซฮาโลทริน 2.5 อีซี","so":"SR-6911131","qty":6,"bonus":0,"unit":"ลัง","price1":112,"price2":111.72,"amount":8064,"ad":0,"sr":20.16,"adsr":20.16,"group":"I"},{"store":"แสงวิเชียรการเกษตร จำกัด","product":"อ๊อกต้า แม็กซ์","so":"SR-6911131","qty":2,"bonus":0,"unit":"ลัง","price1":146,"price2":133,"amount":3504,"ad":0,"sr":312,"adsr":312,"group":"M"},{"store":"ถุงทองทรัพย์เกษตร","product":"BALANZA(0-52-34)","so":"SR-6903131","qty":3,"bonus":0,"unit":"ลัง","price1":105,"price2":102,"amount":7875,"ad":0,"sr":225,"adsr":225,"group":"R"},{"store":"ถุงทองทรัพย์เกษตร","product":"BALANZA(0-52-34)","so":"SR-6903131","qty":2,"bonus":0,"unit":"กระสอบ","price1":2450,"price2":2401,"amount":4900,"ad":0,"sr":98,"adsr":98,"group":"R"},{"store":"ถุงทองทรัพย์เกษตร","product":"BALANZA(0-42-56)","so":"SR-6903131","qty":5,"bonus":0,"unit":"กระสอบ","price1":3250,"price2":3201,"amount":16250,"ad":0,"sr":245,"adsr":245,"group":"R"},{"store":"ถุงทองทรัพย์เกษตร","product":"ไซเพอร์เมทริน+อีไทออน 5+40 อีซี (สูตรเย็น)","so":"SR-6903132","qty":1,"bonus":0,"unit":"ลัง","price1":360,"price2":360,"amount":4320,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"ถุงทองทรัพย์เกษตร","product":"แอดวานเซอร์(0-30-35)","so":"SR-6903132","qty":2,"bonus":0,"unit":"ลัง","price1":270,"price2":270,"amount":6480,"ad":0,"sr":0,"adsr":0,"group":"Z"},{"store":"ถุงทองทรัพย์เกษตร","product":"ซีโร่เทล","so":"SR-6909100","qty":2,"bonus":0,"unit":"ลัง","price1":170,"price2":165,"amount":4080,"ad":0,"sr":120,"adsr":120,"group":"H"},{"store":"ถุงทองทรัพย์เกษตร จำกัด","product":"ซีโร่เทล","so":"SR-6906155","qty":5,"bonus":0,"unit":"ลัง","price1":165,"price2":165,"amount":9900,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ถุงทองทรัพย์เกษตร จำกัด","product":"โพรพาโมคาร์บไฮโดคลอไรด์ + เมทราแลกซิล","so":"SR-6907056","qty":6,"bonus":1,"unit":"ลัง","price1":250,"price2":225.4,"amount":27500,"ad":0,"sr":452,"adsr":452,"group":"F"},{"store":"ถุงทองทรัพย์เกษตร จำกัด","product":"อินสตาร์ 10 (INSTA 10)","so":"SR-6909033","qty":11,"bonus":1,"unit":"ลัง","price1":165,"price2":144,"amount":19800,"ad":0,"sr":792,"adsr":792,"group":"I"},{"store":"ถุงทองทรัพย์เกษตร จำกัด","product":"คอปไซด์ (Copcide)","so":"SR-6909115","qty":3,"bonus":0,"unit":"ลัง","price1":291,"price2":291,"amount":17460,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"ถุงทองทรัพย์เกษตร จำกัด","product":"คอปไซด์ (Copcide)","so":"SR-6909115","qty":1,"bonus":0,"unit":"ลัง","price1":291,"price2":291,"amount":2328,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"ถุงทองทรัพย์เกษตร จำกัด","product":"คอปไซด์ (Copcide)","so":"SR-6909115","qty":3,"bonus":0,"unit":"กระสอบ","price1":7100,"price2":7100,"amount":21300,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"ต้นเกษตรรุ่งเรือง อะโกรเทรด จำกัด","product":"ไพมีโทรซีน 50 ดับเบิ้ลยูจี","so":"SR-6907144","qty":50,"bonus":0,"unit":"ลัง","price1":390,"price2":390,"amount":234000,"ad":0,"sr":0,"adsr":0,"group":"I"},{"store":"ต้นเกษตรรุ่งเรือง อะโกรเทรด จำกัด","product":"กันกุน","so":"SR-6907145","qty":5,"bonus":0,"unit":"ลัง","price1":77.6,"price2":77.5,"amount":23280,"ad":0,"sr":30,"adsr":30,"group":"H"},{"store":"ทวีชัยเคมีเกษตร จำกัด","product":"ไซเพอร์เมทริน+อีไทออน 5+40 อีซี (สูตรเย็น)","so":"SR-6908181","qty":50,"bonus":0,"unit":"ลัง","price1":240,"price2":230,"amount":144000,"ad":6000,"sr":0,"adsr":6000,"group":"I"},{"store":"ยินดีการเกษตร","product":"อีซีแบน","so":"SR-6903115","qty":1,"bonus":0,"unit":"ลัง","price1":320.1,"price2":320.1,"amount":3841.2,"ad":0,"sr":0,"adsr":0,"group":"F"},{"store":"ยินดีการเกษตร","product":"โฟร์ดีม่า","so":"SR-6903115","qty":3,"bonus":0,"unit":"ลัง","price1":111.55,"price2":106.7,"amount":4015.8,"ad":0,"sr":174.6,"adsr":174.6,"group":"H"},{"store":"ยินดีการเกษตร","product":"เพทริลาคลอร์ 30 อีซี (Pretilachlor 30 EC)","so":"SR-6903115","qty":1,"bonus":0,"unit":"ลัง","price1":184.3,"price2":184.3,"amount":2211.6,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ยินดีการเกษตร","product":"โฟร์ดีม่า","so":"SR-6906068","qty":7,"bonus":0,"unit":"ลัง","price1":116.4,"price2":116.4,"amount":9777.6,"ad":0,"sr":0,"adsr":0,"group":"H"},{"store":"ยินดีการเกษตร","product":"สเตท็อค","so":"SR-6906087","qty":1,"bonus":0,"unit":"ลัง","price1":72.94,"price2":72.94,"amount":2917.76,"ad":0,"sr":0.16,"adsr":0.16,"group":"H"},{"store":"ยอดเกษตร จำกัด","product":"รูทแคป","so":"SR-6909046","qty":3,"bonus":0,"unit":"กล่อง","price1":240,"price2":240,"amount":8640,"ad":0,"sr":0,"adsr":0,"group":"M"},{"store":"ยอดเกษตร จำกัด","product":"ไบเฟนทริน 10","so":"SR-6910105","qty":2,"bonus":0,"unit":"กล่อง","price1":170,"price2":160,"amount":6800,"ad":0,"sr":400,"adsr":400,"group":"I"},{"store":"ยอดเกษตร จำกัด","product":"ใบมีด 300","so":"SR-6910105","qty":2,"bonus":0,"unit":"ลัง","price1":240,"price2":230,"amount":9600,"ad":0,"sr":400,"adsr":400,"group":"I"},{"store":"ยอดเกษตร จำกัด","product":"ไบเฟนทริน 10","so":"SR-6910112","qty":3,"bonus":0,"unit":"ลัง","price1":310,"price2":300,"amount":11160,"ad":0,"sr":360,"adsr":360,"group":"I"}];
+
+// Parser for the raw "2.8.3" Sigma Retail export shape: store names sit in
+// "ร้านค้า" header rows between blocks of product rows, with repeated page
+// headers and subtotal rows interspersed — not a flat one-row-per-sale table.
+// Column positions are located relative to the SO-code column (detected by
+// pattern, e.g. "SR-6903130") rather than by header text, because the
+// merged "ยอดขาย" header cell does not sit directly above the amount column.
+function parseSigmaReport(grid){
+  const soPat = /^[A-Za-z]+-\d{5,}$/;
+  let soCol = -1;
+  outer:
+  for (const row of grid){
+    if (!row) continue;
+    for (let c=0;c<row.length;c++){
+      if (typeof row[c]==='string' && soPat.test(row[c].trim())){ soCol = c; break outer; }
+    }
+  }
+  if (soCol<0) throw new Error('ไม่พบคอลัมน์รหัส SO (เช่น SR-6903130) ในไฟล์นี้ — ไม่ใช่รูปแบบรายงาน 2.8.3 ที่รองรับ');
+
+  const off = { packDesc:4, qty:6, bonus:7, unit:8, price1:9, price2:10, amount:11, ad:12, sr:13, adsr:14, group:15 };
+  const rows = [];
+  let currentStore = null;
+  for (const row of grid){
+    if (!row) continue;
+    const a = row[0];
+    if (typeof a==='string' && a.trim()==='ร้านค้า'){
+      currentStore = row[1]!=null ? String(row[1]).trim() : null;
+      continue;
+    }
+    const soVal = row[soCol];
+    if (typeof soVal!=='string' || !soPat.test(soVal.trim())) continue;
+    if (!currentStore) continue;
+    const so = soVal.trim();
+    const month = monthFromSO(so);
+    if (month==null) unresolvedMonthCount++;
+    const packDesc = row[soCol+off.packDesc]!=null ? String(row[soCol+off.packDesc]) : '';
+    const qty = Number(row[soCol+off.qty])||0;
+    const pv = parsePackVolume(packDesc);
+    rows.push({
+      store: currentStore,
+      product: a!=null ? String(a).trim() : '',
+      so: so,
+      month: month,
+      packDesc: packDesc.trim(),
+      qty: qty,
+      bonus: Number(row[soCol+off.bonus])||0,
+      unit: row[soCol+off.unit]!=null ? String(row[soCol+off.unit]) : '',
+      price1: Number(row[soCol+off.price1])||0,
+      price2: Number(row[soCol+off.price2])||0,
+      amount: Number(row[soCol+off.amount])||0,
+      ad: Number(row[soCol+off.ad])||0,
+      sr: Number(row[soCol+off.sr])||0,
+      adsr: Number(row[soCol+off.adsr])||0,
+      group: row[soCol+off.group]!=null ? String(row[soCol+off.group]) : '',
+      volume: pv ? qty*pv.perPack : null,
+      volUnit: pv ? pv.category : ''
+    });
+  }
+  return rows;
+}
+
+function colIndexMap(headerRow){
+  const norm = s => String(s||'').replace(/\s+/g,'').toLowerCase();
+  const candidates = {
+    store: ['ร้านค้า','ชื่อร้านค้า','ร้าน','customer','store'],
+    product: ['รายการสินค้า','สินค้า','product','item'],
+    so: ['รหัสso','so','เลขที่เอกสาร','เลขที่so','docno'],
+    month: ['เดือน','month'],
+    date: ['วันที่','date'],
+    qty: ['จำนวน','qty','quantity'],
+    bonus: ['แถม','bonus'],
+    unit: ['หน่วย','unit'],
+    price1: ['ราคาป้าย','ราคา','price1','listprice'],
+    price2: ['ราคาขายจริง','ราคาสุทธิ','price2','netprice'],
+    amount: ['ยอดขาย','amount','sales'],
+    ad: ['ad'],
+    sr: ['sr'],
+    adsr: ['adsr'],
+    group: ['กลุ่ม','group'],
+    packDesc: ['หน่วยบรรจุ','packsize','pack']
+  };
+  const map = {};
+  headerRow.forEach((h,i)=>{
+    const n = norm(h);
+    for (const key in candidates){
+      if (map[key]!==undefined) continue;
+      if (candidates[key].some(c=>norm(c)===n)) map[key]=i;
+    }
+  });
+  return map;
+}
+
+function monthFromSO(so){
+  const m = String(so||'').match(/[A-Za-z]+-?(\d{2})(\d{2})/);
+  if (!m) return null;
+  const mm = parseInt(m[2],10);
+  return (mm>=1 && mm<=12) ? mm : null;
+}
+// Parses a pack-size description like "500 ซีซีx20", "1 ลิตรx12", "1 กิโลกรัมx20",
+// "100 กรัมx40" into a total physical volume per pack, normalized to liters (ลิตร)
+// for liquid units or kilograms (กก.) for solid units. Returns null if the text
+// doesn't match a recognized unit, so callers can fall back gracefully.
+function parsePackVolume(desc){
+  if (!desc) return null;
+  const m = String(desc).trim().match(/^(\d+(?:\.\d+)?)\s*([ก-๙A-Za-z]+)\s*[xX]\s*(\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const size = parseFloat(m[1]);
+  const unitWord = m[2];
+  const count = parseFloat(m[3]);
+  let perUnit = null, category = null;
+  if (unitWord==='ซีซี' || unitWord==='มล' || unitWord==='ml' || unitWord==='cc'){ perUnit = size/1000; category='ลิตร'; }
+  else if (unitWord==='ลิตร' || unitWord.toLowerCase()==='l'){ perUnit = size; category='ลิตร'; }
+  else if (unitWord==='กรัม' || unitWord.toLowerCase()==='g'){ perUnit = size/1000; category='กก.'; }
+  else if (unitWord==='กิโลกรัม' || unitWord.toLowerCase()==='kg'){ perUnit = size; category='กก.'; }
+  else if (unitWord==='ตัน'){ perUnit = size*1000; category='กก.'; }
+  else return null;
+  return { perPack: perUnit*count, category };
+}
+
+function monthFromDate(v){
+  if (v instanceof Date) return v.getMonth()+1;
+  const d = new Date(v);
+  if (!isNaN(d)) return d.getMonth()+1;
+  return null;
+}
+
+let parsedRows = null;
+let unresolvedMonthCount = 0;
+
+document.getElementById('fileInput').addEventListener('change', (e)=>{
+  const f = e.target.files[0];
+  document.getElementById('processBtn').disabled = !f;
+  document.getElementById('previewCard').style.display = 'none';
+  document.getElementById('status').textContent = f ? ('เลือกไฟล์: '+f.name) : '';
+  document.getElementById('status').className = 'status';
+});
+
+document.getElementById('processBtn').addEventListener('click', ()=>{
+  const f = document.getElementById('fileInput').files[0];
+  if (!f) return;
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = 'กำลังอ่านไฟล์...';
+  statusEl.className = 'status';
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    try{
+      const wb = XLSX.read(ev.target.result, {type:'array', cellDates:true});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const grid = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
+      if (!grid.length){ throw new Error('ไฟล์ว่างเปล่า'); }
+
+      let rows;
+      unresolvedMonthCount = 0;
+      const isSigmaReport = grid.slice(0, Math.min(grid.length,30)).some(row=>row && String(row[0]||'').trim()==='ร้านค้า');
+
+      if (isSigmaReport){
+        rows = parseSigmaReport(grid);
+      } else {
+        const header = grid[0];
+        const map = colIndexMap(header);
+        const required = ['store','product','qty','unit','price2','amount','group'];
+        const missing = required.filter(k=>map[k]===undefined);
+        if (missing.length){
+          throw new Error('ไม่พบคอลัมน์ที่จำเป็น: '+missing.join(', ')+' — กรุณาตรวจสอบหัวตารางในไฟล์');
+        }
+        rows = [];
+        for (let r=1; r<grid.length; r++){
+          const row = grid[r];
+          if (!row || row[map.store]==null || row[map.product]==null) continue;
+          let month = null;
+          if (map.month!==undefined && row[map.month]!=null) month = parseInt(row[map.month],10);
+          else if (map.so!==undefined && row[map.so]!=null) month = monthFromSO(row[map.so]);
+          else if (map.date!==undefined && row[map.date]!=null) month = monthFromDate(row[map.date]);
+          if (!(month>=1 && month<=12)){ month = null; unresolvedMonthCount++; }
+          const qtyVal = Number(row[map.qty])||0;
+          const packDescVal = map.packDesc!==undefined ? String(row[map.packDesc]??'') : '';
+          const pv = parsePackVolume(packDescVal);
+          rows.push({
+            store: String(row[map.store]).trim(),
+            product: String(row[map.product]).trim(),
+            so: map.so!==undefined ? String(row[map.so]??'') : '',
+            month: month,
+            packDesc: packDescVal,
+            qty: qtyVal,
+            bonus: map.bonus!==undefined ? (Number(row[map.bonus])||0) : 0,
+            unit: map.unit!==undefined ? String(row[map.unit]??'') : '',
+            price1: map.price1!==undefined ? (Number(row[map.price1])||0) : 0,
+            price2: Number(row[map.price2])||0,
+            amount: Number(row[map.amount])||0,
+            ad: map.ad!==undefined ? (Number(row[map.ad])||0) : 0,
+            sr: map.sr!==undefined ? (Number(row[map.sr])||0) : 0,
+            adsr: map.adsr!==undefined ? (Number(row[map.adsr])||0) : 0,
+            group: String(row[map.group]??''),
+            volume: pv ? qtyVal*pv.perPack : null,
+            volUnit: pv ? pv.category : ''
+          });
+        }
+      }
+      if (!rows.length) throw new Error('ไม่พบแถวข้อมูลที่ใช้ได้ในไฟล์');
+      parsedRows = rows;
+      renderPreview(rows);
+      statusEl.textContent = 'อ่านไฟล์สำเร็จ: '+rows.length+' แถว'+(isSigmaReport?' (ตรวจพบรูปแบบรายงาน Sigma 2.8.3 — อ่านอัตโนมัติ)':'');
+      statusEl.className = 'status ok';
+    }catch(err){
+      statusEl.textContent = 'เกิดข้อผิดพลาด: '+err.message;
+      statusEl.className = 'status err';
+      document.getElementById('previewCard').style.display='none';
+    }
+  };
+  reader.readAsArrayBuffer(f);
+});
+
+function renderPreview(rows){
+  const topN = Math.max(0, parseInt(document.getElementById('topN').value,10)||0);
+  const totals = {};
+  rows.forEach(r=>{ totals[r.store] = (totals[r.store]||0) + r.amount; });
+  const ranked = Object.entries(totals).sort((a,b)=>b[1]-a[1]);
+  const grandTotal = ranked.reduce((s,x)=>s+x[1],0);
+
+  const summaryLine = document.getElementById('summaryLine');
+  summaryLine.textContent = 'พบ '+ranked.length+' ร้านค้า, '+rows.length+' แถว, ยอดขายรวม '+grandTotal.toLocaleString('en-US',{maximumFractionDigits:2})+' บาท — จะสร้างชีตรายละเอียดสินค้าให้ '+Math.min(topN,ranked.length)+' ร้านบนสุด';
+
+  const warnBox = document.getElementById('warnBox');
+  warnBox.innerHTML = '';
+  if (unresolvedMonthCount>0){
+    const d = document.createElement('div');
+    d.className = 'warn';
+    d.textContent = 'พบ '+unresolvedMonthCount+' แถวที่ระบุเดือนไม่ได้ (จะไม่ถูกนับในยอดรายเดือนของชีตสินค้า แต่ยังรวมอยู่ในยอดขายปีนี้ที่ชีตสรุป) — ตรวจสอบคอลัมน์รหัส SO หรือวันที่ของแถวเหล่านั้น';
+    warnBox.appendChild(d);
+  }
+  const unparsedVol = rows.filter(r=>r.volume==null).length;
+  if (unparsedVol>0){
+    const d2 = document.createElement('div');
+    d2.className = 'warn';
+    d2.textContent = 'พบ '+unparsedVol+' แถวที่แปลงหน่วยบรรจุเป็นลิตร/กก. ไม่ได้ (รูปแบบไม่ตรงกับ "ตัวเลข หน่วย xจำนวน" เช่น 500 ซีซีx20) — แถวเหล่านี้จะไม่ถูกนับในคอลัมน์ปริมาณของชีตสินค้า แต่ยังรวมอยู่ในยอดขาย(บาท)ตามปกติ';
+    warnBox.appendChild(d2);
+  }
+
+  const tbody = document.querySelector('#previewTable tbody');
+  tbody.innerHTML = '';
+  ranked.forEach(([store,total],idx)=>{
+    const tr = document.createElement('tr');
+    if (idx<topN) tr.className='topn';
+    tr.innerHTML = '<td>'+(idx+1)+'</td><td>'+escapeHtml(store)+'</td><td>'+total.toLocaleString('en-US',{maximumFractionDigits:2})+'</td><td>'+(idx<topN? '<span class="pill">มีชีตสินค้า</span>':'กรอกเอง')+'</td>';
+    tbody.appendChild(tr);
+  });
+  document.getElementById('previewCard').style.display='block';
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('topN').addEventListener('change', ()=>{ if(parsedRows) renderPreview(parsedRows); });
+
+// ExcelJS cell styles — unlike the free SheetJS build used above for reading,
+// ExcelJS fully supports writing fills, fonts and number formats.
+const FILL_INPUT = { type:'pattern', pattern:'solid', fgColor:{argb:'FFFFF59D'} };  // yellow — meant to be typed over
+const FILL_LINKED = { type:'pattern', pattern:'solid', fgColor:{argb:'FFC6EFCE'} }; // light green — auto-computed, feeds elsewhere
+const FILL_HEADER = { type:'pattern', pattern:'solid', fgColor:{argb:'FF1F4E78'} }; // dark blue — header rows
+const FONT_HEADER = { bold:true, color:{argb:'FFFFFFFF'} };
+const NUMFMT = '#,##0';
+
+function colLetter(n){ let s=''; while(n>0){ const m=(n-1)%26; s=String.fromCharCode(65+m)+s; n=Math.floor((n-1)/26); } return s; }
+function esc(s){ return String(s).replace(/"/g,'""'); }
+
+function styleHeaderRow(ws, rowNum, fromCol, toCol){
+  for (let c=fromCol; c<=toCol; c++){
+    const cell = ws.getCell(rowNum, c);
+    cell.fill = FILL_HEADER;
+    cell.font = FONT_HEADER;
+  }
+}
+
+// Displays every numeric/formula cell with no decimal places (thousand-separated).
+// Only changes how the number is shown — the underlying value, and any formula
+// that reads it, stays exact.
+function applyNumberFormat(ws, fmt){
+  fmt = fmt || NUMFMT;
+  ws.eachRow({includeEmpty:false}, (row)=>{
+    row.eachCell({includeEmpty:false}, (cell)=>{
+      const v = cell.value;
+      if (typeof v === 'number' || (v && typeof v === 'object' && 'formula' in v)) cell.numFmt = fmt;
+    });
+  });
+}
+
+function setVal(ws, ref, val){ ws.getCell(ref).value = val; return ws.getCell(ref); }
+function setFormula(ws, ref, formula, fill){
+  const cell = ws.getCell(ref);
+  cell.value = { formula: formula };
+  if (fill) cell.fill = fill;
+  return cell;
+}
+function setWidths(ws, widths){ widths.forEach((w,i)=>{ ws.getColumn(i+1).width = w; }); }
+
+async function buildWorkbook(rows, topN, growthPct){
+  if (growthPct==null || isNaN(growthPct)) growthPct = 12;
+  const MONTHS = ['มค.','กพ.','มีค.','เมษ.','พค.','มิย.','กค.','สค.','กย.','ตค.','พย.','ธค.'];
+  const totals = {};
+  rows.forEach(r=>{ totals[r.store] = (totals[r.store]||0) + r.amount; });
+  const ranked = Object.entries(totals).sort((a,b)=>b[1]-a[1]);
+  const topStores = ranked.slice(0, topN).map(x=>x[0]);
+  // row each store will land on in the "สรุปยอดลูกค้า" sheet — needed so product
+  // sheets and the raw-data sheet can reference that store's own growth% cell
+  const storeSummaryRow = {};
+  ranked.forEach(([store], idx)=>{ storeSummaryRow[store] = idx+2; });
+
+  // sheet names computed up front so every worksheet can be created in the
+  // exact final tab order before any content is written into any of them
+  // (formulas are just text — they don't care what order sheets were created in,
+  // only that the named sheet exists by the time the file is written)
+  const usedNames = new Set(['คำแนะนำ','สรุปยอดลูกค้า','ยอดขายรายเดือนต่อร้าน','นำเข้าสินค้ารายไตรมาส','ข้อมูลดิบ']);
+  function safeSheetName(name){
+    let n = String(name).replace(/[\\/*?:\[\]]/g,' ').trim().replace(/\s+/g,' ').slice(0,31);
+    let base=n, i=1;
+    while(usedNames.has(n)){ const suf='_'+i; n = base.slice(0,31-suf.length)+suf; i++; }
+    usedNames.add(n);
+    return n;
+  }
+  const storeSheetName = {};
+  topStores.forEach(store=>{ storeSheetName[store] = safeSheetName(store); });
+
+  const wb = new ExcelJS.Workbook();
+  const wsReadme = wb.addWorksheet('คำแนะนำ');
+  const wsSum = wb.addWorksheet('สรุปยอดลูกค้า');
+  const wsMon = wb.addWorksheet('ยอดขายรายเดือนต่อร้าน');
+  const wsImp = wb.addWorksheet('นำเข้าสินค้ารายไตรมาส');
+  const wsRaw = wb.addWorksheet('ข้อมูลดิบ');
+  const productWs = {};
+  topStores.forEach(store=>{ productWs[store] = wb.addWorksheet(storeSheetName[store]); });
+
+  // ---- README ----
+  const readmeLines = [
+    ['ไฟล์ฟอแคสยอดขาย — สร้างอัตโนมัติจากตัวแปลง'],
+    [''],
+    ['โครงสร้างไฟล์:'],
+    ['1) ชีต "ข้อมูลดิบ" = ข้อมูลขายดิบทุกแถวที่อัปโหลด รวมคอลัมน์ "ปริมาณ (ลิตร/กก.)" ที่คำนวณจากหน่วยบรรจุ (เช่น 500 ซีซีx20 → 10 ลิตร/ลัง) คูณจำนวนลังที่ขาย'],
+    ['2) ชีต "สรุปยอดลูกค้า" = รายชื่อร้านค้าทั้งหมด เรียงยอดขายมากไปน้อย ยอดขายปีนี้ดึงอัตโนมัติด้วย SUMIF'],
+    ['   คอลัมน์ "% เติบโตที่ใช้" (สีเหลือง) เป็นค่าต่อร้าน — ทุกร้านเริ่มต้นเท่ากับ % เติบโตด้านล่างของไฟล์ แต่แก้ไขเฉพาะบางร้านให้โตเร็ว/ช้ากว่าร้านอื่นได้ โดยพิมพ์ทับตัวเลขในแถวร้านนั้นแถวเดียว'],
+    ['   ร้าน Top '+topN+' อันดับแรก (ตามยอดขาย) จะมีชีตรายละเอียดสินค้า และดึง % เติบโตของร้านนั้นไปใช้กับทุกสินค้าในชีตเองอัตโนมัติ (คอลัมน์คาดการณ์ปีหน้าในชีตนี้เป็นสีเขียว ดึงจากชีตสินค้า)'],
+    ['   ร้านอื่นๆ คาดการณ์ปีหน้า = ยอดขายปีนี้ x (1+% เติบโตของร้านนั้น) คำนวณอัตโนมัติ แต่พิมพ์ทับเป็นตัวเลขที่ต้องการเองได้เช่นกัน'],
+    ['3) ชีต "ยอดขายรายเดือนต่อร้าน" = ยอดขาย(บาท)แยกตามเดือน (มค.-ธค.) ของทุกร้านค้า (ไม่ใช่แค่ Top '+topN+') ดึงอัตโนมัติด้วย SUMIFS — ดูได้ว่าร้านไหนสั่งของเข้าเดือนไหนบ้าง'],
+    ['   ชีต "นำเข้าสินค้ารายไตรมาส" = สรุปทุกสินค้า (รวมทุกร้านค้า) แยกปริมาณ(ลิตร/กก.)เป็นรายไตรมาส ทั้งปีนี้และคาดการณ์ปีหน้า (สีเขียว) — ใช้สรุปนำเสนอว่าต้องนำเข้าสินค้าอะไร เท่าไหร่ ช่วงไหนบ้าง'],
+    ['   (ยอดคาดการณ์ในชีตนี้คำนวณโดยใช้ % เติบโตของแต่ละร้านแยกกันจริงๆ ไม่ได้ใช้ % เดียวทั้งบริษัท — ถ้าร้าน A โต 20% ร้าน B โต 5% ยอดรวมต่อสินค้าจะสะท้อนความต่างนั้นถูกต้อง)'],
+    ['4) ชีตรายละเอียดสินค้าต่อร้าน (Top '+topN+') = ปริมาณ (ลิตร/กก.) รายเดือนแยกต่อสินค้า ดึงอัตโนมัติด้วย SUMIFS จากชีต "ข้อมูลดิบ"'],
+    ['   คอลัมน์ "forecast ปริมาณปีหน้า (แก้ไขได้)" (สีเหลือง) = ค่าเริ่มต้น = ปริมาณปีนี้ x (1+%เติบโตด้านล่าง) พนักงานขายแก้ไขเป็นตัวเลขอื่นเองได้ต่อสินค้า'],
+    ['   คอลัมน์ "forecast ยอดขายปีหน้า (บาท)" (สีเขียว) คำนวณอัตโนมัติ = ปริมาณที่คาด x ราคาเฉลี่ยต่อหน่วยของปีนี้ แล้วไหลกลับไปอัปเดตชีตสรุปยอดลูกค้าเอง'],
+    ['   หมายเหตุ: ปริมาณคำนวณจากจำนวนลัง/กล่องที่ขาย ไม่รวมของแถม และบางแถวที่หน่วยบรรจุอยู่ในรูปแบบที่ไม่รู้จักจะไม่ถูกนับในปริมาณ (แต่ยังรวมอยู่ในยอดขายบาทตามปกติ)'],
+    [''],
+  ];
+  readmeLines.push(['เป้าหมายการเติบโตปีหน้า (%) เริ่มต้น — ใช้เป็นค่าตั้งต้นของทุกร้านในชีตสรุปยอดลูกค้า (คอลัมน์ % เติบโตที่ใช้) ร้านไหนอยากโตไม่เท่ากันไปแก้ที่ชีตนั้นได้เลยทีละร้าน (อาจต้องกด Ctrl+Alt+F9 ให้ Excel คำนวณใหม่ทั้งไฟล์):', growthPct]);
+  const growthRowIdx = readmeLines.length; // 1-based row number of the line just pushed
+  readmeLines.push(['']);
+  readmeLines.push(['สร้างเมื่อ: '+new Date().toLocaleString('th-TH')]);
+  const growthCellRef = "'คำแนะนำ'!B"+growthRowIdx;
+  wsReadme.addRows(readmeLines);
+  setWidths(wsReadme, [100, 12]);
+  wsReadme.getCell('B'+growthRowIdx).fill = FILL_INPUT;
+  applyNumberFormat(wsReadme);
+
+  // ---- RAW DATA ----
+  // Columns O-R (หน่วยบรรจุ / ปริมาณ / หน่วยปริมาณ / ปริมาณคาดการณ์ปีหน้า) are
+  // appended at the end, after the original 14 columns, so every existing
+  // column letter used in formulas elsewhere (J = ยอดขาย, etc.) stays unchanged.
+  const rawHeader = ['ร้านค้า','รายการสินค้า','รหัส SO','เดือน','จำนวน','แถม','หน่วย','ราคาป้าย','ราคาขายจริง','ยอดขาย','AD','SR','ADSR','กลุ่ม','หน่วยบรรจุ','ปริมาณ (ลิตร/กก.)','หน่วยปริมาณ','ปริมาณคาดการณ์ปีหน้า (ลิตร/กก.)'];
+  wsRaw.addRow(rawHeader);
+  rows.forEach(r=>{
+    wsRaw.addRow([r.store, r.product, r.so, (r.month!=null?r.month:''), r.qty, r.bonus, r.unit, r.price1, r.price2, r.amount, r.ad, r.sr, r.adsr, r.group, r.packDesc||'', (r.volume!=null?r.volume:''), r.volUnit||'']);
+  });
+  // column R: each row's forecast volume, grown by its OWN store's %
+  // (column D of "สรุปยอดลูกค้า") — not one blanket rate — so the quarterly
+  // import plan, which sums this column, naturally reflects per-store growth
+  rows.forEach((r, i)=>{
+    const rr = i+2;
+    if (storeSummaryRow[r.store]!=null){
+      setFormula(wsRaw, 'R'+rr, 'P'+rr+"*(1+'สรุปยอดลูกค้า'!D"+storeSummaryRow[r.store]+'/100)');
+    }
+  });
+  setWidths(wsRaw, [26,34,13,7,8,7,8,10,11,12,9,9,9,7,14,14,10,18]);
+  const lastRawRow = rows.length+1;
+  const unparsedVolumeCount = rows.filter(r=>r.volume==null).length;
+  styleHeaderRow(wsRaw, 1, 1, rawHeader.length);
+  applyNumberFormat(wsRaw);
+
+  // ---- PRODUCT SHEETS (top N) ----
+  // Column layout per product sheet (1-based):
+  // 1 ลำดับ | 2 รายการสินค้า | 3 หน่วย(บรรจุ) | 4-15 ปริมาณรายเดือน (ลิตร/กก.) |
+  // 16 รวมปริมาณปีนี้ | 17 หน่วยปริมาณ | 18 ยอดขายปีนี้(บาท) | 19 ราคาเฉลี่ย/หน่วย |
+  // 20 forecast ปริมาณปีหน้า | 21 forecast ยอดขายปีหน้า(บาท)
+  const colVolTotal = 4+12;      // 16
+  const colVolUnit = colVolTotal+1;   // 17
+  const colAmtThisYr = colVolUnit+1;  // 18
+  const colAvgPrice = colAmtThisYr+1; // 19
+  const colFcVol = colAvgPrice+1;     // 20
+  const colFc = colFcVol+1;           // 21 (forecast revenue — what the summary sheet links to)
+
+  const storeTotalCellRef = {};
+
+  topStores.forEach(store=>{
+    const ws = productWs[store];
+    const sheetName = storeSheetName[store];
+    // this store's own growth% cell in "สรุปยอดลูกค้า" (not a blanket one) —
+    // so editing that one row there scales every product in this sheet too
+    const storeGrowthFactor = "(1+'สรุปยอดลูกค้า'!D"+storeSummaryRow[store]+"/100)";
+    const products = Array.from(new Set(rows.filter(r=>r.store===store).map(r=>r.product))).sort();
+    const header2 = ['ลำดับ','รายการสินค้า','หน่วย',...MONTHS,'รวมปริมาณปีนี้','หน่วยปริมาณ','ยอดขายปีนี้ (บาท)','ราคาเฉลี่ย/หน่วย (บาท)','forecast ปริมาณปีหน้า (แก้ไขได้)','forecast ยอดขายปีหน้า (บาท)'];
+    setVal(ws, 'A1', 'ร้าน'+store);
+    for (let c=1;c<=header2.length;c++) setVal(ws, colLetter(c)+'3', header2[c-1]);
+    const r0 = 4; // first product row (1-based) — row1=title, row2=blank, row3=header
+
+    products.forEach((prod, idx)=>{
+      const rr = r0+idx;
+      setVal(ws, 'A'+rr, idx+1);
+      setVal(ws, 'B'+rr, prod);
+      const unit0 = (rows.find(r=>r.store===store && r.product===prod)||{}).unit || '';
+      setVal(ws, 'C'+rr, unit0);
+      const storeLit = '"'+esc(store)+'"';
+      const prodRef = '$B'+rr;
+      for (let m=0;m<12;m++){
+        // ปริมาณ (ลิตร/กก.) by month — column P (ปริมาณ (ลิตร/กก.)) in ข้อมูลดิบ, not ยอดขาย
+        const f = 'SUMIFS(ข้อมูลดิบ!$P$2:$P$'+lastRawRow+',ข้อมูลดิบ!$A$2:$A$'+lastRawRow+','+storeLit+',ข้อมูลดิบ!$B$2:$B$'+lastRawRow+','+prodRef+',ข้อมูลดิบ!$D$2:$D$'+lastRawRow+','+(m+1)+')';
+        setFormula(ws, colLetter(4+m)+rr, f);
+      }
+      const unitV = (rows.find(r=>r.store===store && r.product===prod && r.volUnit)||{}).volUnit || '-';
+      setFormula(ws, colLetter(colVolTotal)+rr, 'SUM('+colLetter(4)+rr+':'+colLetter(4+11)+rr+')');
+      setVal(ws, colLetter(colVolUnit)+rr, unitV);
+      setFormula(ws, colLetter(colAmtThisYr)+rr, 'SUMIFS(ข้อมูลดิบ!$J$2:$J$'+lastRawRow+',ข้อมูลดิบ!$A$2:$A$'+lastRawRow+','+storeLit+',ข้อมูลดิบ!$B$2:$B$'+lastRawRow+','+prodRef+')');
+      setFormula(ws, colLetter(colAvgPrice)+rr, 'IFERROR('+colLetter(colAmtThisYr)+rr+'/'+colLetter(colVolTotal)+rr+',0)');
+      // forecast quantity next year — defaults to this year's volume grown by
+      // THIS STORE's own % (editable in "สรุปยอดลูกค้า" column D); editable per
+      // product too (yellow) if a specific product needs a different number
+      setFormula(ws, colLetter(colFcVol)+rr, colLetter(colVolTotal)+rr+'*'+storeGrowthFactor, FILL_INPUT);
+      // auto-computed (green) — if this product's pack-size text never parsed
+      // (volume total = 0), fall back to this year's actual revenue grown by the
+      // same store-specific % instead of silently showing ฿0 for it
+      setFormula(ws, colLetter(colFc)+rr, 'IF('+colLetter(colVolTotal)+rr+'=0,'+colLetter(colAmtThisYr)+rr+'*'+storeGrowthFactor+','+colLetter(colFcVol)+rr+'*'+colLetter(colAvgPrice)+rr+')', FILL_LINKED);
+    });
+    const lastProdRow = r0+products.length-1;
+    const totalRow = lastProdRow+1;
+    setVal(ws, 'B'+totalRow, 'รวมทั้งร้าน');
+    setFormula(ws, colLetter(colAmtThisYr)+totalRow, 'SUM('+colLetter(colAmtThisYr)+r0+':'+colLetter(colAmtThisYr)+lastProdRow+')');
+    setFormula(ws, colLetter(colFc)+totalRow, 'SUM('+colLetter(colFc)+r0+':'+colLetter(colFc)+lastProdRow+')', FILL_LINKED);
+    storeTotalCellRef[store] = "'"+sheetName+"'!"+colLetter(colFc)+totalRow;
+
+    styleHeaderRow(ws, 3, 1, colFc);
+    setWidths(ws, [5,34,7,...Array(12).fill(8),12,9,14,13,13,14]);
+    applyNumberFormat(ws);
+  });
+
+  // ---- CUSTOMER SUMMARY ----
+  // Column D here ("% เติบโตที่ใช้") is the per-store lever: every store defaults
+  // to the one global % (so nothing has to be typed for stores that are fine with
+  // the company-wide assumption), but typing a different number into any store's
+  // row overrides that store alone — and because product sheets and the raw-data
+  // forecast column both reference THIS cell (not the global one), the override
+  // ripples through to that store's product detail and the quarterly import plan too.
+  const sumHeader = ['ลำดับ','ชื่อร้านค้า','ยอดขายปีนี้','% เติบโตที่ใช้ (แก้ไขได้ต่อร้าน)','คาดการณ์ปีหน้า','ที่มา forecast'];
+  for (let c=1;c<=sumHeader.length;c++) setVal(wsSum, colLetter(c)+'1', sumHeader[c-1]);
+  ranked.forEach(([store], idx)=>{
+    const rr = idx+2;
+    setVal(wsSum, 'A'+rr, idx+1);
+    setVal(wsSum, 'B'+rr, store);
+    setFormula(wsSum, 'C'+rr, 'SUMIF(ข้อมูลดิบ!$A$2:$A$'+lastRawRow+',$B'+rr+',ข้อมูลดิบ!$J$2:$J$'+lastRawRow+')');
+    setFormula(wsSum, 'D'+rr, growthCellRef, FILL_INPUT);
+    if (storeTotalCellRef[store]){
+      setFormula(wsSum, 'E'+rr, storeTotalCellRef[store], FILL_LINKED);
+      setVal(wsSum, 'F'+rr, 'ดึงจากชีตสินค้า (อัตโนมัติ) — ปรับ % เติบโตของร้านนี้ในคอลัมน์ D');
+    } else {
+      setFormula(wsSum, 'E'+rr, 'C'+rr+'*(1+D'+rr+'/100)', FILL_LINKED);
+      setVal(wsSum, 'F'+rr, 'คำนวณจาก % เติบโตในคอลัมน์ D (แก้ไข D หรือพิมพ์ทับตัวเลขในช่องนี้ได้)');
+    }
+  });
+  const lastSumRow = ranked.length+1;
+  const totalRowS = lastSumRow+1;
+  setVal(wsSum, 'B'+totalRowS, 'รวมทั้งหมด');
+  setFormula(wsSum, 'C'+totalRowS, 'SUM(C2:C'+lastSumRow+')');
+  setFormula(wsSum, 'E'+totalRowS, 'SUM(E2:E'+lastSumRow+')');
+  styleHeaderRow(wsSum, 1, 1, 6);
+  setWidths(wsSum, [6,34,16,14,16,34]);
+  applyNumberFormat(wsSum);
+
+  // ---- MONTHLY SALES BY STORE (every store, not just the Top N with product sheets) ----
+  const monHeader = ['ลำดับ','ชื่อร้านค้า',...MONTHS,'รวมทั้งปี'];
+  for (let c=1;c<=monHeader.length;c++) setVal(wsMon, colLetter(c)+'1', monHeader[c-1]);
+  const monColTotal = 3+12; // 1-based: A=ลำดับ,B=ชื่อร้านค้า,C..N=12 months,O=รวม
+  ranked.forEach(([store], idx)=>{
+    const rr = idx+2;
+    setVal(wsMon, 'A'+rr, idx+1);
+    setVal(wsMon, 'B'+rr, store);
+    const storeLit = '"'+esc(store)+'"';
+    for (let m=0;m<12;m++){
+      const col = 3+m;
+      const f = 'SUMIFS(ข้อมูลดิบ!$J$2:$J$'+lastRawRow+',ข้อมูลดิบ!$A$2:$A$'+lastRawRow+','+storeLit+',ข้อมูลดิบ!$D$2:$D$'+lastRawRow+','+(m+1)+')';
+      setFormula(wsMon, colLetter(col)+rr, f);
+    }
+    setFormula(wsMon, colLetter(monColTotal)+rr, 'SUM('+colLetter(3)+rr+':'+colLetter(3+11)+rr+')');
+  });
+  const lastMonRow = ranked.length+1;
+  const monTotalRow = lastMonRow+1;
+  setVal(wsMon, 'B'+monTotalRow, 'รวมทั้งหมด');
+  for (let c=3; c<=monColTotal; c++){
+    setFormula(wsMon, colLetter(c)+monTotalRow, 'SUM('+colLetter(c)+'2:'+colLetter(c)+lastMonRow+')');
+  }
+  styleHeaderRow(wsMon, 1, 1, monColTotal);
+  setWidths(wsMon, [6,34,...Array(12).fill(9),12]);
+  applyNumberFormat(wsMon);
+
+  // ---- QUARTERLY IMPORT PLAN (company-wide, every store, not just Top N) ----
+  // Only lists products that have at least one row with a recognized pack-size
+  // (so quantity could be computed) — a line like "ค่าทัวร์" (a trip incentive,
+  // not a physical product) has no liters/kg and is left out, since there's
+  // nothing to "bring in" for it.
+  const productVol = {};
+  rows.forEach(r=>{
+    if (r.volume!=null){
+      if (!productVol[r.product]) productVol[r.product] = { unit: r.volUnit, total: 0 };
+      productVol[r.product].total += r.volume;
+    }
+  });
+  const productRanked = Object.entries(productVol).sort((a,b)=>b[1].total-a[1].total);
+  const QUARTERS = [[1,2,3],[4,5,6],[7,8,9],[10,11,12]];
+  const impHeader = ['ลำดับ','รายการสินค้า','หน่วย','ไตรมาส 1 (ปีนี้)','ไตรมาส 2 (ปีนี้)','ไตรมาส 3 (ปีนี้)','ไตรมาส 4 (ปีนี้)','รวมปีนี้','ไตรมาส 1 (คาดการณ์ปีหน้า)','ไตรมาส 2 (คาดการณ์ปีหน้า)','ไตรมาส 3 (คาดการณ์ปีหน้า)','ไตรมาส 4 (คาดการณ์ปีหน้า)','รวมคาดการณ์ปีหน้า'];
+  setVal(wsImp, 'A1', 'สรุปปริมาณสินค้าที่ต้องนำเข้า ต่อไตรมาส (ลิตร/กก.) — ทุกร้านค้ารวมกัน');
+  for (let c=1;c<=impHeader.length;c++) setVal(wsImp, colLetter(c)+'3', impHeader[c-1]);
+  const impR0 = 4; // first product row (1-based)
+  productRanked.forEach(([prod, info], idx)=>{
+    const rr = impR0+idx;
+    const prodRef = '$B'+rr;
+    setVal(wsImp, 'A'+rr, idx+1);
+    setVal(wsImp, 'B'+rr, prod);
+    setVal(wsImp, 'C'+rr, info.unit||'-');
+    QUARTERS.forEach((months, qi)=>{
+      const col = 4+qi; // D..G = actual quarters (column P = ปริมาณ)
+      const terms = months.map(m=>'SUMIFS(ข้อมูลดิบ!$P$2:$P$'+lastRawRow+',ข้อมูลดิบ!$B$2:$B$'+lastRawRow+','+prodRef+',ข้อมูลดิบ!$D$2:$D$'+lastRawRow+','+m+')').join('+');
+      setFormula(wsImp, colLetter(col)+rr, terms);
+      const fcCol = 9+qi; // I..L = forecast quarters — sums column R (ปริมาณคาดการณ์ปีหน้า),
+      // which is already grown by each row's OWN store's %, so this correctly
+      // reflects stores that grow at different rates, not one blanket number
+      const fcTerms = months.map(m=>'SUMIFS(ข้อมูลดิบ!$R$2:$R$'+lastRawRow+',ข้อมูลดิบ!$B$2:$B$'+lastRawRow+','+prodRef+',ข้อมูลดิบ!$D$2:$D$'+lastRawRow+','+m+')').join('+');
+      setFormula(wsImp, colLetter(fcCol)+rr, fcTerms, FILL_LINKED);
+    });
+    setFormula(wsImp, colLetter(8)+rr, 'SUM(D'+rr+':G'+rr+')');
+    setFormula(wsImp, colLetter(13)+rr, 'SUM(I'+rr+':L'+rr+')', FILL_LINKED);
+  });
+  styleHeaderRow(wsImp, 3, 1, 13);
+  setWidths(wsImp, [5,30,7,12,12,12,12,11,14,14,14,14,14]);
+  applyNumberFormat(wsImp);
+
+  return wb;
+}
+
+// Saves a file to the viewer's device. Prefers claude.ai's "downloads"
+// capability (needed inside a published claude.ai artifact page); falls back
+// to a plain browser download when that capability isn't available — which is
+// the normal case when this same HTML file is opened standalone (a local file,
+// or hosted outside claude.ai), and costs nothing to try otherwise.
+async function saveFile(filename, blob){
+  const downloads = await claude.use('downloads');
+  if (downloads){
+    await downloads.save({filename, data: blob}); // throws on failure/decline — caller catches
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+
+document.getElementById('downloadBtn').addEventListener('click', async ()=>{
+  const topN = Math.max(0, parseInt(document.getElementById('topN').value,10)||0);
+  const growthPct = parseFloat(document.getElementById('growthPct').value);
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = 'กำลังสร้างไฟล์...';
+  statusEl.className = 'status';
+  try{
+    const wb = await buildWorkbook(parsedRows, topN, isNaN(growthPct)?12:growthPct);
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    try{
+      await saveFile('ฟอแคสยอดขาย_ผลลัพธ์.xlsx', blob);
+      statusEl.textContent = '';
+    }catch(e){
+      statusEl.textContent = 'ดาวน์โหลดไม่ได้ในมุมมองนี้ — ถ้าเปิดผ่านลิงก์ claude.ai ให้ล็อกอินเข้าบัญชี Claude (สมัครฟรีได้) ก่อนแล้วลองใหม่ หรือเปิดไฟล์ .html นี้นอกระบบ claude.ai แทน';
+      statusEl.className='status err';
+    }
+  } catch(err){
+    statusEl.textContent = 'เกิดข้อผิดพลาดตอนสร้างไฟล์: '+err.message;
+    statusEl.className='status err';
+  }
+});
+
+document.getElementById('downloadSample').addEventListener('click', async ()=>{
+  const wb = XLSX.utils.book_new();
+  const header = ['ร้านค้า','รายการสินค้า','รหัส SO','จำนวน','แถม','หน่วย','ราคาป้าย','ราคาขายจริง','ยอดขาย','AD','SR','ADSR','กลุ่ม'];
+  const aoa = [header];
+  SAMPLE_ROWS.forEach(r=>{
+    aoa.push([r.store, r.product, r.so, r.qty, r.bonus, r.unit, r.price1, r.price2, r.amount, r.ad, r.sr, r.adsr, r.group]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch:26},{wch:34},{wch:13},{wch:8},{wch:7},{wch:8},{wch:10},{wch:11},{wch:12},{wch:9},{wch:9},{wch:9},{wch:7}];
+  // this sample file is still written with SheetJS (plain data, no styling needed),
+  // so it does NOT use the ExcelJS-flavored applyNumberFormat() above
+  XLSX.utils.book_append_sheet(wb, ws, 'ข้อมูลดิบตัวอย่าง');
+  const out = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+  const blob = new Blob([out], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const statusEl = document.getElementById('status');
+  try{
+    await saveFile('ข้อมูลดิบตัวอย่าง.xlsx', blob);
+  }catch(e){
+    statusEl.textContent = 'ดาวน์โหลดไม่ได้ในมุมมองนี้ — ถ้าเปิดผ่านลิงก์ claude.ai ให้ล็อกอินเข้าบัญชี Claude (สมัครฟรีได้) ก่อนแล้วลองใหม่ หรือเปิดไฟล์ .html นี้นอกระบบ claude.ai แทน';
+    statusEl.className = 'status err';
+  }
+});
+</script>
+</body>
+</html>
